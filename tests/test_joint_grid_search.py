@@ -49,6 +49,37 @@ class GridTests(unittest.TestCase):
         self.assertEqual(trades.iloc[0]['Entry Date'], dates[1])
         self.assertTrue(daily.iloc[-1]['Position'] == 0)
 
+    def test_reentry_signals_and_costs(self):
+        dates = pd.bdate_range('2020-01-02', periods=18)
+        _, _, pair, seed = self.fixture()
+        oriented_z = [0, 0, 0, 0, 0, 0, 1, 2, 2.5, 3.5, 5, 6,
+                      5.3, 4.8, 7, 8, 2, 0]
+        for side in (-1, 1):
+            for method, signal in [('retreat_0.5', 12), ('retreat_1', 13), ('quadratic', 12)]:
+                with self.subTest(side=side, method=method):
+                    path = np.array(oriented_z)
+                    if method == 'quadratic':
+                        path[12] = 0.9
+                    prices = pd.DataFrame({
+                        'A': 100 * np.exp(side * path * .01),
+                        'B': 100.,
+                    }, index=dates)
+                    daily, trades = grid.backtest_pair(
+                        pair, prices, seed, 1000., 3., reentry_method=method)
+                    self.assertEqual(len(trades), 2)
+                    stopped, reentry = (trades.iloc[i] for i in (0, 1))
+                    self.assertEqual(stopped['Exit Date'], dates[10])
+                    self.assertTrue(reentry['Is Re-entry'])
+                    self.assertEqual(reentry['Direction'], -side)
+                    self.assertEqual(reentry['Original Stop Signal Date'], dates[9])
+                    self.assertEqual(reentry['Entry Signal Date'], dates[signal])
+                    self.assertEqual(reentry['Entry Date'], dates[signal + 1])
+                    self.assertAlmostEqual(reentry['Protective Boundary (oriented z)'], 6.5)
+                    self.assertEqual(reentry['Exit Date'], dates[15])
+                    self.assertEqual(reentry['Exit Reason'], 'Re-entry stop')
+                    np.testing.assert_allclose(daily['Costs ($)'], daily['Traded Value ($)'] * .0003)
+                    self.assertAlmostEqual(daily['Equity'].iloc[-1] - 1000, trades['Net P/L ($)'].sum())
+
     def test_selection(self):
         _, _, pair, _ = self.fixture()
         reverse = pair | {'A': 'B', 'B': 'A', 'EG Statistic': -5., 'EG p-value': .001}
@@ -67,6 +98,8 @@ class GridTests(unittest.TestCase):
         dates, prices, pair, seed = self.fixture()
         with tempfile.TemporaryDirectory() as tmp:
             search = grid.GridSearch.__new__(grid.GridSearch)
+            search.grid = grid.parameter_grid()
+            search.grid_ranges = None
             search.folder = Path(tmp)
             search.prices = prices
             search.treasury_yields = pd.Series(5., index=pd.date_range('2019-12-20', dates[-1]))

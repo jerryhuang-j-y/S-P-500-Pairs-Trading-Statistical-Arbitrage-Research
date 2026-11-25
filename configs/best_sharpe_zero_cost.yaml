@@ -1,0 +1,18 @@
+# Frozen winner of the original training-only grid search. Never reselect on extended data.
+selection:
+  source_run: cb64c19613e1e11beb71
+  source_root: outputs/joint_grid_search_zero_cost
+  criterion: highest finite completed training Sharpe (stable ties)
+parameters:
+  formation_months: 18
+  trading_months: 6
+  correlation_threshold: 0.8
+  eg_significance: 0.01
+  entry_z: 1.5
+  exit_z: 0.5
+  stop_z: 4.0
+backtest:
+  end_exclusive: '2026-08-25'
+  cost_bps_per_leg: 0.0
+  initial_capital: 100000.0
+  output_root: outputs/best_sharpe_zero_cost

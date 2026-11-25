@@ -1,3 +1,4 @@
+<!-- The active workflow below supersedes historical experiment descriptions later in this research log. -->
 # Pairs Trading Project
 
 This project investigates pairs trading among historical S&P 500 constituents using daily adjusted prices, industry grouping, and rolling cointegration tests. Data preparation and initial strategy experiments are implemented; parameter tuning and final out-of-sample evaluation remain in progress.
@@ -35,7 +36,7 @@ Pairs trading offers a way to study whether economically related stocks show tem
 - **Scope:** Historical S&P 500 constituents, daily prices from January 2015 through August 2026, and rolling pair selection with portfolio evaluation.
 - **Success criteria:** Evaluate net returns, Sharpe ratio, and maximum drawdown, including sensitivity to trading costs. A final benchmark comparison is still planned.
 
-The workflow downloads price histories, checks membership coverage and stock splits, assigns GICS classifications, screens candidate pairs, and evaluates trading rules in rolling windows before a separate final holdout evaluation.
+The workflow downloads price histories, checks membership coverage and stock splits, assigns GICS classifications, screens candidate pairs, and evaluates trading rules in rolling windows over the full available evaluation period with fixed YAML parameters.
 
 ## Repository structure
 
@@ -49,9 +50,9 @@ pairs_trading_project/
 │   ├── 02_2_split_analysis.ipynb
 │   ├── 02_3_gics_download.ipynb
 │   ├── 02_4_stock_time_series.ipynb
-│   ├── 03_pair_selection_first_result.ipynb
-│   ├── 03_pair_selection_try.ipynb
-│   └── 04_backtest.ipynb
+│   ├── 03_best_sharpe_zero_cost.ipynb
+│   ├── 05_... through 11_... (analysis and optional experiments)
+│   └── archive/ (historical pair selection and grid searches)
 ├── data/
 │   ├── historical/
 │   ├── Filter_historical/
@@ -97,19 +98,18 @@ After activating the environment, install the additional calendar dependency wit
 
 ### Execution order
 
-Run each implemented notebook from top to bottom in the following order, checking its inputs and outputs before proceeding.
+1. Run notebooks 01 and 02 as before for data preparation (unchanged).
+2. Review [`configs/best_sharpe_zero_cost.yaml`](configs/best_sharpe_zero_cost.yaml). It freezes the original training best-Sharpe zero-cost configuration: 18/6-month windows, correlation 0.8, EG 0.01, and entry/exit/stop 1.5/0.5/4.0.
+3. Run [`03_best_sharpe_zero_cost.ipynb`](notebooks/03_best_sharpe_zero_cost.ipynb), or `venv/bin/python scripts/run_selected_backtest.py` from the project root. Requires PyYAML. Only this one configuration runs; no grid search is launched.
+4. Run reports 05–07, 10, and 11 as needed. Notebooks 08 and 09 are optional execution/Kalman experiments; they use the same YAML configuration and full period but require their own execution. Factor report 10 shows missing source-data dates explicitly; its cached external factors may not cover the full backtest.
 
-| Step | Notebook | What to document |
-| --- | --- | --- |
-| 1 | [Data download](notebooks/01_data_download.ipynb) | Dates, network access, download report, valid ticker list |
-| 2 | [Coverage analysis](notebooks/02_1_stock_coverage.ipynb) | Membership data, filtering, unresolved files, replacement steps |
-| 3 | [Split analysis](notebooks/02_2_split_analysis.ipynb) | Filtered price input, event requests, manual review |
-| 4 | [GICS download](notebooks/02_3_gics_download.ipynb) | Mapping inputs and preserved researched classifications |
-| 5 | [Price charts](notebooks/02_4_stock_time_series.ipynb) | Chart generation and output location |
-| 6 | [Rolling pair selection and training](notebooks/03_pair_selection_try.ipynb) | Candidate generation, validation rules, saved results |
-| 7 | [Final backtest](notebooks/04_backtest.ipynb) | Planned: this file is currently empty and cannot yet be executed |
+For an optional new full-data search, use [`04_joint_parameter_grid_search_full_data_zero_cost.ipynb`](notebooks/04_joint_parameter_grid_search_full_data_zero_cost.ipynb). It keeps the original 1,248-combination grid and trading rules, writes separate outputs, and does not replace the frozen YAML winner. It has not been run.
 
-Start notebook kernels in `notebooks/` because several notebooks use relative paths such as `../data`. Review flagged histories and classification sources before strategy evaluation. Reruns can overwrite data, charts, and earlier simulation files; rolling experiments create separate run folders. Runtime and storage requirements have not yet been measured.
+The rolling evaluation now ends on **2026-08-24**, including the former three-year holdout. Trading starts **2016-07-01**, preserving the original common evaluation start and preceding formation history. Every trading session thereafter is included exactly once. Formation fits use only preceding data. There is no separate untouched holdout in this workflow, so this extension is a retrospective evaluation of previously selected parameters.
+
+Complete trade records, pair holdings, portfolio returns, pair selections, and window summaries are saved under `outputs/best_sharpe_zero_cost/<run_id>/<parameters>/`. `latest_result.json` points reports to the exact configured result; reports never choose a new winner on extended data. The old partial final window is recomputed through its full scheduled end rather than retaining an artificial holdout-boundary liquidation. Original grid outputs remain under `outputs/joint_grid_search_zero_cost/`.
+
+Redundant pair-selection and search notebooks are preserved in [`notebooks/archive/`](notebooks/archive/README.md). Their saved outputs and original split remain historical provenance; they are not required for normal runs. Later report outputs were cleared to avoid presenting old-period figures as full-period results. Generated files under `outputs/` are local and ignored by Git.
 
 ## Data sources and universe
 
@@ -337,40 +337,19 @@ Source: [price-chart notebook](notebooks/02_4_stock_time_series.ipynb).
 
 ## Research design and pair selection
 
-Source: [03_pair_selection.ipynb](notebooks/03_pair_selection.ipynb).
+Source: [Fixed-parameter rolling backtest](notebooks/03_best_sharpe_zero_cost.ipynb).
 
-Overall, rolling window training and backtesting is used instead of static training/ validating/ testing split. This is becuase the cointergration relationship of the two stocks mostly would not continue for a long time. Therefore, the dataset is split into two parts. The first part is for training and adjusting the strategy. The second part is for validation, using the last three years of the data. In this notebook, the validation set is not used. The rolling window has a training time span of 12 month and a trading time of 2 month. For each rolling window, we use the same methodology to select the pairs and determine the trading strategy. We run through the correlation between every two stocks in a given industry group (4 code GICS). We select the stock pairs that have log Adjusted Close correlation greater than 0.8 to proceed to the cointergration test. Then, Engle-Granger test is implemented. The Engle-Granger test first determine the linear regression coefficient of the spread. Then, it applys the Augmented Dickey-Fuller (ADF) to determine the stationarity of the spread. The significant level is set to be 5%. We use Engle-Granger-specific critical value. Since the regression A on B vs B on A is different, we test both directions. Using this procedjure, we selected pairs and the hedge ratio. We then trade these pairs according to their hedge ratio on the next 2 month. In the two-month trading period, the hedge ratio, mean, and standard deviation is frozen. 
+The active strategy uses the original zero-cost best-Sharpe parameters stored in YAML: 18-month formation, 6-month trading, return correlation above 0.8, EG significance 0.01, and entry/exit/stop z-scores 1.5/0.5/4.0. Both regression directions are tested; the passing direction with the lowest EG p-value is retained. Models stay frozen during each trading window, signals fill at the next close, and a stop blacklists the pair until the next window. Capital is allocated equally among selected pairs.
 
-The entry point, exit point, stop loss point are initially set as 1.5 s.d., 0.5 s.d, and 3 s.d. For pairs reaching stop-loss, they will be blacklisted  for the rest of the trading window. For multiple pairs, the capital allocation method is equal-weight, independent positions. The transaction cost sets to 5 bps per leg.
+### Evaluation period
 
-After we walk through every rolling window, we chain the 2-month returns into one continuous equity curve. We compute a set of parameters on the full curve determining the performance of this strategy.
-
-### Chronological split
-
-The entire dataset is split into two parts — training set and validation set. This notebook develops the strategy only inside the training set. The final three calendar years are an untouched validation set for future out-of-sample validation.
-
-| Period | Current design | Purpose |
-| --- | --- | --- |
-| Training | 2015.1.1 –2023.1.1 | 12-month rolling window for pair screening, spread estimation, strategy evaluation and parameter decisions|
-| Validation | 2023.1.1 – 2026 | Planned final evaluation of frozen decisions |
-
-The 2023–2026 period is a final evaluation period. Any parameter tuning is done via cross-validation on the 2015–2023 data. The 2023–2026 split is touched exactly once at the very end of the analysis.
-
-A single, large holdout is less susceptible to the "lucky split" problem where a model looks good just because the test period happened to be easy. 
-
-The 3 year split is appropriate as it account for about 25% of the entire dataset. The 3-year length guarantee that it is long enough to include different market regime. The final test on our model would be more robust. Yet the training set is also long enough to have enough rolling window to test the strategy on roughly 40 windows.
+The original search ended before 2023-08-25. Its selected configuration is now evaluated through 2026-08-24, without a new search. Formation uses preceding observations only. The initial formation history starts in 2015, and trading begins at the original common evaluation start of 2016-07-01. No final three-year holdout remains.
 
 ## Rolling window
 
-We choose the rolling window backtesting instead of a traditingal train-validation-test split. A traditional backtest might pre-determine the trading pairs in the first train set. Then, it uses the second validation split for parameter tuning. In a rolling window backtesting in our training set, for each rolling window, there are a 12-Month Formation Period and 2-Month Trading Window. In the formation period, we would determine the trading pair, the hedge ration, the spread's mean and standard deviation, and then use these information to trade in the next 2-Month Trading Window. The rolling window proceed 2-month per step. Thus, the first rolling window in the training set is 2015-1 to 2015-12 as the formation Period and 2016-1 to 2016-2 as the Trading Window. The next rolling window would move forward two month. The formation period starts from 2015-3 to 2016-2. The trading window is 2016 March and April.
+Contiguous six-month trading windows cover every evaluation session once. Each window uses its preceding 18 months for selection and estimation. The final window is shortened at the available data end and positions are liquidated at its final close. The former 2023 holdout boundary no longer forces liquidation.
 
-This rolling window strategy resembles the real trading method better. The stationarity of two stocks are not permanent. They occurs during a window. A 12-month formation period is long enough to capture the stationarity before it disappear. A well-designed walk-forward evaluation can maintain strong generalization across different market periods. The 12-month formation period is specifically chosen initially as it is the industry standard. The Gatev et al. (2006) methodology, which is the foundational work in pairs trading, uses a 12-month formation period followed by a 6-month trading period. Many subsequent studies, including Caldeira and Moura (2013), follow this convention or use variations of it.
-
-As for the trading window, Shorter trading periods reduce the risk of outdated information. Increasing this period is not advantageous, as the longer the period, the greater the chance of forming pairs based on outdated information. A 2-month trading window is conservative in this regard—it ensures we are not trading on stale cointegration relationships. It also ensure a decent amount of trading time. So a winning yet unfinished trade would not be cut due to the trading window switch.
-
-The rolling window is set to step 2 month at a time because it perfectly covers the trading period. Using a 2-month step with a 2-month trading window eliminates the statistical issue of overlapping data. It also covers all avaliable data to trade. If the 2-month step get shortened, two adjacent trading window would overlap. Overlapping portfolios create complexity when we are evaluating the overall performance of the strategy. It is more complex to chain the return of each rolling window together, since each month is traded twice. By moving forward 2 month at a time, we ensure that each calendar month belongs to exactly one trading decision.
-
-In each rolling window, trading pairs are reselect independently. The exact procedure is discussed in the following section. 
+The following research notes retain discussion of earlier defaults and proposed experiments; the YAML configuration and active execution order above define the current run.
 
 ### Candidate generation
 
@@ -450,7 +429,7 @@ We are going to test the following hypothesis in order to see which step failed:
 
 ## Parameter grid search
 
-Planned: compare a small grid of formation lengths, trading windows, correlation thresholds, and entry/exit/stop levels using rolling evaluation within the training data. Record each configuration and compare net returns, Sharpe ratio, drawdown, and trade counts. Freeze the selected settings before evaluating the final holdout.
+Planned: compare a small grid of formation lengths, trading windows, correlation thresholds, and entry/exit/stop levels using rolling evaluation within the training data. Record each configuration and compare net returns, Sharpe ratio, drawdown, and trade counts. The selected settings are now frozen in YAML and evaluated over the extended period.
 
 
 | Parameter | Choices supported by the sources | Interpretation for your project |
@@ -522,14 +501,14 @@ Include combinations with **no trades** in the summary, with undefined metrics m
 
 The main issue beyond runtime is **making comparisons fair**. Longer formation periods otherwise start trading later and face different market conditions. I would use a common evaluation start after the longest formation period, a common end date, and an explicit rule for incomplete final trading windows. Keep transaction costs and portfolio construction identical across combinations.
 
-Also, treat this as a **joint grid search**, not a test of 1,248 economically independent strategies. Pick parameters using training/validation periods and reserve your existing holdout for the final selected configuration. Look for a region of reasonably good neighboring settings, rather than choosing solely by the highest Sharpe ratio.
+Also, treat this as a **joint grid search**, not a test of 1,248 economically independent strategies. Pick parameters using training/validation periods and use a separate future evaluation period for any subsequent parameter decisions (historical search advice). Look for a region of reasonably good neighboring settings, rather than choosing solely by the highest Sharpe ratio.
 
 **My recommendation:** run the full grid with caching and resumable outputs. First benchmark a few representative batches—including a 3-month formation case, which may create more windows—to estimate runtime. If it is still too slow, use a shorter development period for all 1,248 combinations, then evaluate a preselected shortlist over the full training history. That fallback would no longer test every combination over the full history, so I would prefer caching first
 
 
 ## Industry-specific strategy
 
-Planned: compare pairs-trading performance across GICS industry groups to examine where mean reversion is most consistent. Test any industry-specific settings within the training data, then compare them with the shared baseline on the final holdout.
+Planned: compare pairs-trading performance across GICS industry groups to examine where mean reversion is most consistent. Test any industry-specific settings within the training data, then compare them with the shared baseline in a separately designed future evaluation.
 
 ### Evaluation and saved artifacts
 
@@ -627,16 +606,24 @@ Current validation outputs are saved under `outputs/validation_all_pairs`: `summ
 
 ### Transaction cost scenarios
 
-The main notebooks `03_pair_selection_first_result.ipynb` and
-`04_joint_parameter_grid_search.ipynb` use **5 bps per leg at entry and exit**.
-Run each notebook from a fresh kernel to generate the backtest and the full
-1,248-combination grid search. Their outputs go to `outputs/rolling_training/`
-and `outputs/joint_grid_search/`.
+Archived notebooks retain the original 5 bps and zero-cost search experiments. The active workflow evaluates only the frozen zero-cost best-Sharpe strategy; it does not rerun either grid. Sharpe continues to use the historical Treasury benchmark.
 
-The companion notebooks `03_pair_selection_first_result_zero_cost.ipynb` and
-`04_joint_parameter_grid_search_zero_cost.ipynb` use **zero transaction costs**.
-Run them from fresh kernels for a separate backtest and the same full grid search.
-They recompute holdings and equity with costs disabled, and save to
-`outputs/rolling_training_zero_cost/` and `outputs/joint_grid_search_zero_cost/`.
-Both scenarios retain the historical Treasury benchmark in the Sharpe calculation.
-The previous 10 bps backtest, grid-search, and validation output files were removed.
+### Annualized excess return
+
+Performance tables include `Annualized Excess Return`: annualized compounded strategy return minus the annualized Treasury benchmark over the same evaluation dates. Values are stored as decimals (0.01 means 1 percentage point). This is the numerator of the existing Sharpe calculation; it is not a separately compounded excess-return series. The field is included even when volatility is zero and Sharpe is undefined.
+
+### Notebook 13: sector PCA / DBSCAN / Johansen
+
+Run [`13_pca_dbscan_johansen_zero_cost.ipynb`](notebooks/13_pca_dbscan_johansen_zero_cost.ipynb), or `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_pca_dbscan_johansen.py` from the project root. Requires scikit-learn in addition to the baseline dependencies. The notebook compares against the existing notebook 3 result; it does not rerun the baseline.
+
+Within each GICS2 sector and formation window, standardize daily log returns (stocks are PCA features), retain at least 80% explained variance, and cluster variance-weighted stock loadings using DBSCAN. Set `min_samples = 2d` and choose `eps` automatically from a normalized chord-distance knee of the sorted neighbor-distance curve. Skip and report sectors with insufficient stocks or no usable knee. Test all within-cluster two-stock combinations using Johansen's sequential trace test at 1%, with BIC-selected 0–10 lagged differences and `det_order=0`.
+
+The new vector execution interface retains Johansen weights and supports more than two constituents; this experiment selects only two-stock baskets. Notebook 3's dates, original trading rules, zero costs, and equal independent account allocation remain fixed. Fingerprinted artifacts, basket holdings, formation diagnostics, representative k-distance plots, and baseline comparisons go to `outputs/pca_dbscan_johansen_zero_cost/`. Both sector grouping and the selection method change relative to the stored GICS4 baseline. This remains retrospective full-period research.
+
+### Notebook 14: three-stock Johansen baskets
+
+[`14_basket3_pca_dbscan_johansen_zero_cost.ipynb`](notebooks/14_basket3_pca_dbscan_johansen_zero_cost.ipynb) changes only basket size relative to notebook13, reusing its exact stored formation-only clusters after validating the data/settings fingerprint. It tests every unique within-cluster triple, accepts Johansen rank exactly one at 1%, and retains three nonzero mixed-sign coefficients normalized to unit gross weight. Original notebook3 execution thresholds, windows, full period, equal independent account allocation, and zero costs are preserved. Stored notebooks 3 and 13 provide the comparisons.
+
+Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_basket3_johansen.py --screen-only --workers 8`, then execute the notebook for tables, plots, coverage reports, and streaming accounting checks. The strict full backtest stopped on missing selected-stock prices; the agreed workflow completes all screening and reports full-period performance as unavailable. It does not fill prices, drop affected baskets, or add a delisting rule. Omit `--screen-only` to attempt the strict full backtest and resume completed windows. Exhaustive triples use a numerically checked QR calculation of the same BIC lag scores and batched execution tested against the scalar vector engine. Near-singular designs and nearly tied BIC scores fall back to statsmodels. Completed windows resume automatically.
+
+Outputs are separate under `outputs/pca_dbscan_johansen_basket3_zero_cost/`. Each `windows/XX/` folder stores compressed candidate-test and daily-holdings files, selected vectors, trades, portfolio returns, and checkpoint status. Holdings columns `Units 1`–`Units 3` follow each basket's saved ticker order. Root summaries combine all windows without loading every candidate or holding row into memory. This exhaustive search has no candidate cap or multiple-testing correction and remains retrospective research.

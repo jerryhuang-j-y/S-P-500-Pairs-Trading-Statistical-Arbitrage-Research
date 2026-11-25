@@ -36,9 +36,20 @@ PARAMETER_NAMES = ("formation_months", "trading_months", "correlation_threshold"
                    "eg_significance", "entry_z", "exit_z", "stop_z")
 
 
-def read_training_series(path, start=DATA_START, end=HOLDOUT_START):
+REENTRY_RETREATS = {"retreat_1": 1.0, "retreat_0.5": 0.5}
+REENTRY_METHODS = (*REENTRY_RETREATS, "quadratic")
+REENTRY_COLUMNS = ["Is Re-entry", "Original Stop Signal Date", "Original Stop Signal z",
+                   "Protective Boundary (oriented z)"]
+SLOPE_WINDOW = 10
+STOP_BUFFER_Z = 0.5
+_slope_days = np.arange(1 - SLOPE_WINDOW, 1, dtype=float)
+SLOPE_WEIGHTS = np.linalg.pinv(np.column_stack(
+    [np.ones(SLOPE_WINDOW), _slope_days, _slope_days ** 2]))[1]
+
+
+def read_training_series(path, start=DATA_START, end=HOLDOUT_START, *, end_limit=HOLDOUT_START):
     """Date-gate mixed CSV rows before interpreting adjusted prices."""
-    if not DATA_START <= start < end <= HOLDOUT_START:
+    if not DATA_START <= start < end <= end_limit:
         raise ValueError("Price loading must stay inside the training partition")
     observations = {}
     with path.open(newline="") as stream:
@@ -179,7 +190,7 @@ TRADE_COLUMNS = ["A", "B", "Entry Signal Date", "Entry Date", "Direction",
 
 
 def backtest_pair(pair, trading, formation_last, initial_capital,
-                  cost_bps=None, *, entry_z=None, exit_z=None, stop_z=None):
+                  cost_bps=None, *, entry_z=None, exit_z=None, stop_z=None, reentry_method=None):
     """Run one frozen model with lagged signals, fixed holdings, and a blacklist."""
     if cost_bps is None:
         cost_bps = TRANSACTION_COST_BPS
@@ -196,6 +207,16 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
     if data.empty or not (np.isfinite(data) & data.gt(0)).all().all():
         raise ValueError(f"{a}/{b}: incomplete or invalid trading prices")
     z = (np.log(data[a]) - beta * np.log(data[b]) - mean) / std
+    z_values = z.to_numpy()
+    price_values = data.to_numpy(dtype=float)
+    slopes = (np.convolve(z_values, SLOPE_WEIGHTS[::-1], mode="valid")
+              if reentry_method == "quadratic" and len(z_values) >= SLOPE_WINDOW
+              else None)
+    if reentry_method is not None and reentry_method not in REENTRY_METHODS:
+        raise ValueError(f"Unknown re-entry method: {reentry_method}")
+    stop_signal_date = None
+    stop_signal_z = stop_side = extreme = boundary = None
+    reentered = False
     previous_z = float((np.log(formation_last[a]) - beta * np.log(formation_last[b]) - mean) / std)
     previous_date = formation_last.name
     pending, blacklisted = decide_order(0, previous_z, False, entry_z, exit_z, stop_z)
@@ -205,8 +226,7 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
     rows, trades = [], []
     rate = cost_bps / 10_000
 
-    for i, (date, prices) in enumerate(data.iterrows()):
-        px = prices.to_numpy(dtype=float)
+    for i, (date, px, current_z) in enumerate(zip(data.index, price_values, z_values)):
         prior_equity = equity
         before_trade = cash + units @ px
         if before_trade <= 0:
@@ -219,6 +239,10 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
         if action is not None:
             target, reason = action
             if target == 0 and direction:
+                if reason == "Stop loss" and reentry_method is not None:
+                    stop_signal_date, stop_signal_z = previous_date, previous_z
+                    stop_side = -direction
+                    extreme = stop_side * previous_z
                 traded_value = float(np.abs(units * px).sum())
                 cost = rate * traded_value
                 cash += float(units @ px) - cost
@@ -227,7 +251,7 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
                     "Exit Signal Date": pd.NaT if final_close else previous_date,
                     "Exit Date": date,
                     "Exit Signal z": np.nan if final_close else previous_z,
-                    "Exit z": z.loc[date], "Exit Reason": reason,
+                    "Exit z": current_z, "Exit Reason": reason,
                     "Net P/L ($)": cash - active_trade["Entry Equity ($)"],
                     "Costs ($)": active_trade["Entry Cost ($)"] + cost,
                 })
@@ -245,18 +269,45 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
                 active_trade = {
                     "A": a, "B": b, "Entry Signal Date": previous_date,
                     "Entry Date": date, "Direction": direction,
-                    "Entry Signal z": previous_z, "Entry z": z.loc[date],
+                    "Entry Signal z": previous_z, "Entry z": current_z,
                     "Entry Equity ($)": before_trade, "Entry Cost ($)": cost,
                 }
+                if reentry_method is not None:
+                    reentered = reason == "Re-entry"
+                    active_trade.update(dict(zip(REENTRY_COLUMNS, (
+                        reentered, stop_signal_date if reentered else pd.NaT,
+                        stop_signal_z if reentered else np.nan, boundary if reentered else np.nan,
+                    ))))
+
         equity = float(cash + units @ px)
         if equity <= 0:
             raise ValueError(f"{a}/{b}: capital exhausted after costs on {date}")
         pending = None
         if not final_close:
-            pending, blacklisted = decide_order(direction, float(z.loc[date]), blacklisted,
-                                               entry_z, exit_z, stop_z)
+            if direction and reentered:
+                oriented_z = stop_side * current_z
+                if oriented_z >= boundary:
+                    pending = (0, "Re-entry stop")
+                elif oriented_z <= exit_z:
+                    pending = (0, "Mean reversion")
+            elif stop_signal_date is not None and not reentered:
+                oriented_z = stop_side * current_z
+                extreme = max(extreme, oriented_z)
+                if reentry_method == "quadratic":
+                    slope_index = i - SLOPE_WINDOW + 1
+                    reversed_inward = (slopes is not None and slope_index >= 1
+                                       and stop_side * slopes[slope_index - 1] >= 0
+                                       and stop_side * slopes[slope_index] < 0)
+                else:
+                    reversed_inward = extreme - oriented_z >= REENTRY_RETREATS[reentry_method]
+                if i < len(data) - 2 and oriented_z > exit_z and reversed_inward:
+                    boundary = extreme + STOP_BUFFER_Z
+                    pending = (-stop_side, "Re-entry")
+            else:
+                pending, blacklisted = decide_order(direction, current_z, blacklisted,
+                                                   entry_z, exit_z, stop_z)
         rows.append({
-            "Date": date, "z": z.loc[date], "Position": direction,
+            "Date": date, "z": current_z, "Position": direction,
             "Blacklisted": blacklisted, "Equity": equity,
             "Net Return": equity / prior_equity - 1,
             "Before Trade Equity": before_trade,
@@ -264,10 +315,11 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
             "Turnover": traded_value / before_trade, "Action": reason,
             "Units A": units[0], "Units B": units[1],
         })
-        previous_date, previous_z = date, float(z.loc[date])
+        previous_date, previous_z = date, float(current_z)
     daily = pd.DataFrame(rows).set_index("Date")
     daily["Gross Equity"] = daily["Equity"] + daily["Costs ($)"].cumsum()
-    return daily, pd.DataFrame(trades, columns=TRADE_COLUMNS)
+    columns = TRADE_COLUMNS if reentry_method is None else [*TRADE_COLUMNS, *REENTRY_COLUMNS]
+    return daily, pd.DataFrame(trades, columns=columns)
 
 
 def combine_accounts(accounts, dates, initial_capital):
@@ -302,6 +354,7 @@ def performance_metrics(daily, trades, initial_capital, treasury_yields=None):
         "Annualized Return": annualized_return,
         "Annualized Volatility": annualized_volatility,
         "Annualized Risk-Free Return": risk_free_rate,
+        "Annualized Excess Return": annualized_return - risk_free_rate,
         "Sharpe Ratio": (annualized_return - risk_free_rate) / annualized_volatility
                         if volatility > 0 else np.nan,
         "Maximum Drawdown": float(-(daily["Equity"] / peak - 1).min()),
@@ -316,7 +369,24 @@ def performance_metrics(daily, trades, initial_capital, treasury_yields=None):
 
 
 
-def parameter_grid():
+def parameter_grid(ranges=None):
+    if ranges is not None:
+        names = (*PARAMETER_NAMES, "reentry_method")
+        if set(ranges) != set(names):
+            raise ValueError(f"Grid requires these parameter ranges: {', '.join(names)}")
+        for name in names:
+            values = ranges[name]
+            if not isinstance(values, list) or not values or len(set(values)) != len(values):
+                raise ValueError(f"Grid range {name} must be a nonempty list of unique values")
+        if any(method not in REENTRY_METHODS for method in ranges["reentry_method"]):
+            raise ValueError("Unknown re-entry method in grid")
+        if any(value not in EG_GRID for value in ranges["eg_significance"]):
+            raise ValueError("Grid supports Engle–Granger significance of 0.01 or 0.05")
+        result = [dict(zip(names, values)) for values in product(*(ranges[name] for name in names))
+                  if 0 < values[1] <= values[0] and 0 <= values[5] < values[4] < values[6]]
+        if not result:
+            raise ValueError("No feasible grid combinations")
+        return result
     return [dict(zip(PARAMETER_NAMES, values))
             for values in product(FORMATION_GRID, TRADING_GRID, CORRELATION_GRID,
                                   EG_GRID, (1.5, 2.0, 2.5), (0.0, 0.5),
@@ -324,7 +394,8 @@ def parameter_grid():
 
 
 def parameter_id(p):
-    return '_'.join(f'{key}_{p[key]:g}' for key in PARAMETER_NAMES)
+    name = '_'.join(f'{key}_{p[key]:g}' for key in PARAMETER_NAMES)
+    return f"{name}_reentry_{p['reentry_method']}" if 'reentry_method' in p else name
 
 
 def write_json(path, value):
@@ -340,8 +411,19 @@ def atomic_csv(frame, path, **kwargs):
 
 
 class GridSearch:
-    def __init__(self, project, output=None, cost_bps=5.0, initial_capital=100_000.0):
+    parameters = None
+    end_exclusive = HOLDOUT_START
+
+    def __init__(self, project, output=None, cost_bps=5.0, initial_capital=100_000.0, *, end_exclusive=HOLDOUT_START, parameters=None, grid_ranges=None):
         import threading
+        self.end_exclusive = pd.Timestamp(end_exclusive)
+        if not COMMON_START < self.end_exclusive <= DATA_END_EXCLUSIVE:
+            raise ValueError("Evaluation end outside available data")
+        if parameters is not None and grid_ranges is not None:
+            raise ValueError("Use either fixed parameters or grid ranges")
+        self.parameters = parameters
+        self.grid = parameter_grid(grid_ranges)
+        self.grid_ranges = grid_ranges
         from importlib.metadata import version
         self.project = Path(project).resolve()
         self.output = Path(output or self.project / 'outputs' / 'joint_grid_search')
@@ -357,13 +439,15 @@ class GridSearch:
         self.treasury_yields = load_treasury_yields(
             self.project / "data" / "risk_free" / "DGS3MO.csv")
         annualized_treasury_return(
-            mcal.get_calendar("NYSE").valid_days(COMMON_START, HOLDOUT_START - pd.Timedelta(days=1)).tz_localize(None),
+            mcal.get_calendar("NYSE").valid_days(COMMON_START, self.end_exclusive - pd.Timedelta(days=1)).tz_localize(None),
             self.treasury_yields)
         digest.update(self.treasury_yields.to_csv().encode())
         self.versions = {name: version(name) for name in
                          ['numpy', 'pandas', 'statsmodels', 'pandas_market_calendars']}
         digest.update(json.dumps(self.versions, sort_keys=True).encode())
-        digest.update(f'{cost_bps}:{initial_capital}'.encode())
+        digest.update(f'{cost_bps}:{initial_capital}:{self.end_exclusive}:{self.parameters}'.encode())
+        if grid_ranges is not None:
+            digest.update(json.dumps(self.grid).encode())
         paths = [self.mapping_file, *sorted(self.filtered.glob('*.csv')),
                  *sorted(self.raw.glob('*.csv'))]
         if len(paths) == 1:
@@ -382,23 +466,25 @@ class GridSearch:
         self._raw_cache = {}
         self.prices = None
         write_json(self.folder / 'search_manifest.json', {
-            'run_id': self.run_id, 'parameters': parameter_grid(),
+            'run_id': self.run_id, 'parameters': [self.parameters] if self.parameters else self.grid,
             'sharpe': '(annualized strategy return - annualized Treasury benchmark return) / annualized volatility',
             'risk_free_source': 'FRED DGS3MO; lagged investment-basis yields, effective daily accrual, 252 sessions/year',
             'data_start': DATA_START, 'common_trading_start': COMMON_START,
-            'end_exclusive': HOLDOUT_START, 'holdout_start': HOLDOUT_START,
+            'end_exclusive': self.end_exclusive, 'original_holdout_start': HOLDOUT_START,
             'cost_bps_per_leg': self.cost_bps, 'initial_capital': self.initial_capital,
             'versions': self.versions, 'formation_correlation': 'daily log returns; strict >',
             'eg_rule': 'statistic below returned 1% or 5% EG critical value',
             'direction_choice': 'lowest EG p-value among passing directions',
             'final_window': 'shorten to common evaluation end; liquidate at final close',
-            'execution': 'next close; frozen models; stop blacklists pair until next window',
+            'execution': ('next close; frozen models; one post-stop re-entry per window'
+                          if grid_ranges is not None else
+                          'next close; frozen models; stop blacklists pair until next window'),
         })
 
     def load_data(self):
         sessions = mcal.get_calendar('NYSE').valid_days(
-            DATA_START, HOLDOUT_START - pd.Timedelta(days=1)).tz_localize(None)
-        self.prices = pd.concat([read_training_series(p)
+            DATA_START, self.end_exclusive - pd.Timedelta(days=1)).tz_localize(None)
+        self.prices = pd.concat([read_training_series(p, end=self.end_exclusive, end_limit=self.end_exclusive)
                                  for p in sorted(self.filtered.glob('*.csv'))], axis=1).reindex(sessions)
         self.prices.index.name = 'Date'
         self.mapping = pd.read_csv(self.mapping_file, dtype='string')
@@ -411,7 +497,7 @@ class GridSearch:
         return self
 
     def schedule(self, formation_months, trading_months):
-        return make_windows(DATA_START, HOLDOUT_START, formation_months, trading_months,
+        return make_windows(DATA_START, self.end_exclusive, formation_months, trading_months,
                             trading_months, COMMON_START)
 
     def formation(self, window):
@@ -425,7 +511,9 @@ class GridSearch:
                 # Only load caches generated locally by this engine in the fingerprinted run folder.
                 return pd.read_pickle(path)
             formation = interval(self.prices, start, end)
-            comparisons, eligibility = screen_correlations(formation, self.mapping, min(CORRELATION_GRID))
+            comparisons, eligibility = screen_correlations(
+                formation, self.mapping, min(self.grid_ranges["correlation_threshold"]
+                                             if self.grid_ranges is not None else CORRELATION_GRID))
             rows = []
             for _, pair in comparisons.loc[comparisons['Screen Passed']].iterrows():
                 a, b = pair['Ticker 1'], pair['Ticker 2']
@@ -465,7 +553,7 @@ class GridSearch:
         with self._lock:
             for ticker in tickers:
                 if ticker not in self._raw_cache:
-                    self._raw_cache[ticker] = read_training_series(self.raw / f'{ticker}.csv')
+                    self._raw_cache[ticker] = read_training_series(self.raw / f'{ticker}.csv', end=self.end_exclusive, end_limit=self.end_exclusive)
             result = pd.DataFrame({t: self._raw_cache[t].reindex(dates) for t in tickers}, index=dates)
         if not (np.isfinite(result) & result.gt(0)).all().all():
             bad = result.columns[~(np.isfinite(result) & result.gt(0)).all()].tolist()
@@ -480,26 +568,38 @@ class GridSearch:
         return (marker.exists() and json.loads(marker.read_text()).get('status') == 'complete'
                 and all((folder / name).is_file() for name in required))
 
+    def batch_parameters(self, formation_months, trading_months, z_values):
+        if self.parameters:
+            return [self.parameters]
+        if self.grid_ranges is not None:
+            return [p for p in self.grid if (p['formation_months'], p['trading_months'])
+                    == (formation_months, trading_months)]
+        return [dict(zip(PARAMETER_NAMES, (formation_months, trading_months, corr, eg, *z)))
+                for corr, eg, z in product(CORRELATION_GRID, EG_GRID, z_values)]
+
     def run_batch(self, formation_months, trading_months, z_values=Z_GRID):
-        requested = [dict(zip(PARAMETER_NAMES, (formation_months, trading_months, corr, eg, *z)))
-                     for corr, eg, z in product(CORRELATION_GRID, EG_GRID, z_values)]
-        if all(self.complete(p) for p in requested):
+        requested = self.batch_parameters(formation_months, trading_months, z_values)
+        batches = {}
+        for p in requested:
+            if not self.complete(p):
+                rules = (p['entry_z'], p['exit_z'], p['stop_z'], p.get('reentry_method'))
+                batches.setdefault(rules, []).append(p)
+        if not batches:
             return
         schedule = self.schedule(formation_months, trading_months)
         prepared = [(w.to_dict(), self.formation(w)) for _, w in schedule.iterrows()]
-        for entry, exit_, stop in z_values:
+        for (entry, exit_, stop, method), params in batches.items():
             started = time.perf_counter()
             states = []
-            for corr, eg in product(CORRELATION_GRID, EG_GRID):
-                p = dict(zip(PARAMETER_NAMES, (formation_months, trading_months, corr, eg, entry, exit_, stop)))
-                if self.complete(p):
-                    continue
+            for p in params:
                 folder = self.folder / parameter_id(p)
                 folder.mkdir(exist_ok=True)
                 write_json(folder / 'parameters.json', p | {'run_id': self.run_id,
                     'cost_bps_per_leg': self.cost_bps, 'initial_capital': self.initial_capital})
                 write_json(folder / 'status.json', {'status': 'running'})
                 atomic_csv(schedule, folder / 'windows.csv', index=False)
+                audit = folder / 'pair_daily.csv.gz'
+                audit.unlink(missing_ok=True)
                 states.append({'p': p, 'folder': folder, 'capital': self.initial_capital,
                                'daily': [], 'trades': [], 'selected': [], 'windows': []})
             if not states:
@@ -516,7 +616,7 @@ class GridSearch:
                     for _, pair in union.iterrows():
                         unit_results[pair['A'], pair['B']] = backtest_pair(
                             pair, trading, cached['formation_last'], 1.0, self.cost_bps,
-                            entry_z=entry, exit_z=exit_, stop_z=stop)
+                            entry_z=entry, exit_z=exit_, stop_z=stop, reentry_method=method)
                     for state, selected in zip(states, selections):
                         capital = state['capital']
                         allocation = capital / len(selected) if len(selected) else 0
@@ -533,7 +633,8 @@ class GridSearch:
                             audit_path = folder / 'pair_daily.csv.gz'
                             audit.to_csv(audit_path, mode='a', header=not audit_path.exists(), compression='gzip')
                         trades = (pd.concat(trades_parts, ignore_index=True) if trades_parts
-                                  else pd.DataFrame(columns=['Window', *TRADE_COLUMNS, *EXTRA_TRADE_COLUMNS]))
+                                  else pd.DataFrame(columns=['Window', *TRADE_COLUMNS, *EXTRA_TRADE_COLUMNS,
+                                                             *(REENTRY_COLUMNS if method else [])]))
                         portfolio = combine_accounts(accounts, dates, capital)
                         metrics = performance_metrics(portfolio, trades, capital, self.treasury_yields)
                         state['windows'].append(window | metrics | {'Selected Pairs': len(selected),
@@ -545,7 +646,7 @@ class GridSearch:
                         state['capital'] = float(portfolio['Equity'].iloc[-1])
                 for state in states:
                     self.save_result(state, time.perf_counter() - started)
-                print(f'Formation {formation_months}, trading {trading_months}, z={entry}/{exit_}/{stop}: '
+                print(f'Formation {formation_months}, trading {trading_months}, z={entry}/{exit_}/{stop}, re-entry={method}: '
                       f'saved {len(states)} combinations', flush=True)
             except Exception as error:
                 for state in states:
@@ -575,6 +676,9 @@ class GridSearch:
             'Stop Exit Rate': trades['Exit Reason'].eq('Stop loss').mean() if len(trades) else np.nan,
             'Profitable Windows': windows['Cumulative Return'].gt(0).mean(),
             'Batch Runtime Seconds': elapsed, 'Output Folder': str(state['folder'])}
+        if 'reentry_method' in state['p']:
+            summary['Re-entry Trades'] = int(trades['Is Re-entry'].eq(True).sum())
+            summary['Re-entry Stop Exits'] = int(trades['Exit Reason'].eq('Re-entry stop').sum())
         folder = state['folder']
         atomic_csv(daily, folder / 'portfolio_daily.csv')
         atomic_csv(trades, folder / 'trades.csv', index=False)
@@ -588,7 +692,7 @@ class GridSearch:
 
     def summary(self):
         rows = []
-        for p in parameter_grid():
+        for p in self.grid:
             folder = self.folder / parameter_id(p)
             if self.complete(p):
                 rows.append(pd.read_csv(folder / 'summary.csv').iloc[0].to_dict())
@@ -599,8 +703,9 @@ class GridSearch:
                                  'Output Folder': str(folder)})
         result = pd.DataFrame(rows)
         if 'Sharpe Ratio' in result:
-            result = result.sort_values(['Sharpe Ratio', *PARAMETER_NAMES],
-                ascending=[False, *([True] * len(PARAMETER_NAMES))], na_position='last')
+            names = list(self.grid[0])
+            result = result.sort_values(['Sharpe Ratio', *names],
+                ascending=[False, *([True] * len(names))], na_position='last')
         atomic_csv(result, self.folder / 'grid_summary.csv', index=False)
         return result.reset_index(drop=True)
 
@@ -609,15 +714,9 @@ class GridSearch:
             self.load_data()
         if not isinstance(max_workers, int) or max_workers < 1:
             raise ValueError('max_workers must be a positive integer')
-        settings = window_settings or [(f, t) for f, t in product(FORMATION_GRID, TRADING_GRID) if t <= f]
-        # Incomplete audit files are rebuilt; completed combinations are left intact.
-        for f, t in settings:
-            for corr, eg, z in product(CORRELATION_GRID, EG_GRID, z_values):
-                p = dict(zip(PARAMETER_NAMES, (f, t, corr, eg, *z)))
-                if not self.complete(p):
-                    audit = self.folder / parameter_id(p) / 'pair_daily.csv.gz'
-                    if audit.exists():
-                        audit.unlink()
+        params = [self.parameters] if self.parameters else self.grid
+        settings = window_settings or list(dict.fromkeys(
+            (p['formation_months'], p['trading_months']) for p in params))
         failures = []
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             pending = {pool.submit(self.run_batch, f, t, z_values): (f, t) for f, t in settings}
@@ -628,8 +727,7 @@ class GridSearch:
                     print(f'Completed/resumed formation={setting[0]}, trading={setting[1]}', flush=True)
                 except Exception as error:
                     failures.append((setting, str(error)))
-                    for corr, eg, z in product(CORRELATION_GRID, EG_GRID, z_values):
-                        p = dict(zip(PARAMETER_NAMES, (*setting, corr, eg, *z)))
+                    for p in self.batch_parameters(*setting, z_values):
                         if not self.complete(p):
                             folder = self.folder / parameter_id(p)
                             folder.mkdir(exist_ok=True)

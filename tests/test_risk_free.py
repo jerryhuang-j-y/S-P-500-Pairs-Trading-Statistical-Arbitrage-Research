@@ -33,7 +33,7 @@ class TreasuryTests(unittest.TestCase):
                 annualized_treasury_return(pd.to_datetime([day]), yields)
 
     def test_both_engines_formula_and_zero_volatility(self):
-        notebook = json.loads((ROOT / 'notebooks/03_pair_selection_first_result.ipynb').read_text())
+        notebook = json.loads((ROOT / 'notebooks/archive/03_pair_selection_first_result.ipynb').read_text())
         cell = next(''.join(c['source']) for c in notebook['cells']
                     if 'def performance_metrics(' in ''.join(c['source']))
         namespace = dict(np=np, pd=pd, TRADING_DAYS=252,
@@ -45,12 +45,14 @@ class TreasuryTests(unittest.TestCase):
         daily = combine_accounts([], dates, 1000.)
         for function in [performance_metrics, namespace['performance_metrics']]:
             self.assertTrue(np.isnan(function(daily, trades, 1000., yields)['Sharpe Ratio']))
+        self.assertAlmostEqual(performance_metrics(daily, trades, 1000., yields)['Annualized Excess Return'], -.05)
         returns = np.tile([.002, -.001], 10)
         daily['Net Return'] = returns
         daily['Equity'] = 1000 * (1 + returns).cumprod()
         daily['Gross Equity'] = daily['Equity']
         expected_return = ((1 + returns).prod()) ** (252 / len(returns)) - 1
         expected_volatility = returns.std(ddof=1) * np.sqrt(252)
+        self.assertAlmostEqual(performance_metrics(daily, trades, 1000., yields)['Annualized Excess Return'], expected_return - .05)
         for function in [performance_metrics, namespace['performance_metrics']]:
             result = function(daily, trades, 1000., yields)
             self.assertAlmostEqual(result['Annualized Risk-Free Return'], .05)

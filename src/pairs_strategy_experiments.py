@@ -1,0 +1,475 @@
+"""Historical experiments on the saved next-close Engle–Granger books (notebook 22)."""
+from dataclasses import dataclass, replace
+from functools import lru_cache
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from joint_grid_search import decide_order
+from risk_free import load_treasury_yields
+
+ROOT = Path(__file__).resolve().parents[1]
+GRID = ROOT / 'outputs/reentry_grid_search/734dc00f6754140c8cc8'
+THREE = pd.Timestamp('2023-08-25')
+FOUR = pd.Timestamp('2022-08-25')
+
+
+@dataclass(frozen=True)
+class Rules:
+    hedge: str = 'EG'
+    schedule: str = 'published'
+    gate: str = 'all'
+    exit: str = 'shadow'
+    budget: str = 'equal'
+    signal: str = 'shadow'
+
+
+@dataclass(frozen=True)
+class Funding:
+    fee: float = .0003
+    borrow: float = 0.
+    sweep: float = 1.
+
+
+SCHEDULES = {
+    # formation months, trading months, correlation, entry, exit, stop
+    'published': (18, 6, .8, 1.5, 0, 5),
+    'wider universe': (18, 6, .7, 1.5, 0, 5),
+    'short formation': (12, 6, .8, 1.5, 0, 5),
+    'quarterly reset': (18, 3, .8, 1.5, 0, 5),
+    'wide entry': (18, 6, .8, 2.5, 0, 5),
+    'nearer exit': (18, 6, .8, 1.5, .5, 5),
+    'tighter stop': (18, 6, .8, 1.5, 0, 4),
+}
+
+
+def book_path(name):
+    form, trade, corr, entry, exit_z, stop = SCHEDULES[name]
+    return GRID / (f'formation_months_{form}_trading_months_{trade}_correlation_threshold_{corr}'
+                   f'_eg_significance_0.01_entry_z_{entry}_exit_z_{exit_z}_stop_z_{stop}_reentry_retreat_1')
+
+
+@lru_cache(None)
+def price(ticker, folder):
+    p = pd.read_csv(ROOT / 'data' / folder / f'{ticker}.csv', usecols=['Date', 'Adj Close'],
+                    parse_dates=['Date'], index_col='Date')['Adj Close']
+    return pd.to_numeric(p, errors='coerce').sort_index()
+
+
+@lru_cache(None)
+def market():
+    obj = json.loads((ROOT / 'data/factors/notebook20/spy_yahoo.json').read_text())['chart']['result'][0]
+    idx = pd.to_datetime(obj['timestamp'], unit='s', utc=True).tz_convert('America/New_York').tz_localize(None).normalize()
+    return pd.Series(obj['indicators']['adjclose'][0]['adjclose'], index=idx)
+
+
+@lru_cache(None)
+def formation_market_returns():
+    with zipfile.ZipFile(ROOT/'data/factors/notebook10/ff3_daily.zip') as archive:
+        lines = archive.read(archive.namelist()[0]).decode('utf-8-sig').splitlines()
+    header = next(line for line in lines if line.replace(' ', '').startswith(',Mkt-RF,SMB,HML,RF'))
+    data = [line for line in lines if line.split(',')[0].strip().isdigit()]
+    ff = pd.read_csv(io.StringIO('\n'.join([header, *data])), index_col=0)
+    ff.index = pd.to_datetime(ff.index.astype(str), format='%Y%m%d')
+    return (ff['Mkt-RF']+ff['RF'])/100
+
+
+@lru_cache(None)
+def calendar():
+    d = pd.read_csv(book_path('published') / 'portfolio_daily.csv', parse_dates=['Date'], index_col='Date')
+    rf = load_treasury_yields().reindex(d.index-pd.Timedelta(days=1), method='ffill', tolerance='7D')
+    rf = pd.Series(np.expm1(np.log1p(rf.to_numpy()/100)/252), index=d.index, name='Treasury')
+    assert rf.notna().all() and d.index.is_unique and d.index.is_monotonic_increasing
+    return d, rf
+
+
+@dataclass
+class Pair:
+    industry: str
+    a: str
+    b: str
+    beta: float
+    vol_ratio: float
+    market_ratio: float
+    risk: float
+    half_life: float
+    sigma: float
+    px: np.ndarray
+    # Feature arrays have one extra row at the front for the last formation close.
+    z: np.ndarray
+    inward: np.ndarray
+    correlation: np.ndarray
+    moving_z: np.ndarray
+    events: np.ndarray
+    reentry: np.ndarray
+
+
+@lru_cache(None)
+def get_book(name):
+    path = book_path(name)
+    daily = pd.read_csv(path/'portfolio_daily.csv', parse_dates=['Date'], index_col='Date')
+    windows = pd.read_csv(path/'windows.csv', parse_dates=['Formation Start'], index_col='Window')
+    pairs = pd.read_csv(path/'selected_pairs.csv')
+    audit = pd.read_csv(path/'pair_daily.csv.gz', parse_dates=['Date']).groupby(['Window', 'A', 'B'])
+    dates, rf = calendar()[0].index, calendar()[1]
+    assert daily.index.equals(dates)
+    result = []
+    for w, frame in daily.groupby('Window', sort=False):
+        idx = frame.index
+        book = []
+        for _, row in pairs.loc[pairs.Window.eq(w)].iterrows():
+            a, b, beta = row.A, row.B, row.Beta
+            names = [a, b]
+            fdates = formation_market_returns().loc[windows.at[w, 'Formation Start']:idx[0]-pd.Timedelta(days=1)].index
+            hist = pd.concat([price(t, 'Filter_historical') for t in names], axis=1).reindex(fdates)
+            live = pd.concat([price(t, 'historical') for t in names], axis=1).reindex(idx)
+            assert np.isfinite(hist).all().all() and np.isfinite(live).all().all() and len(hist) == row.Observations
+            both = pd.concat([hist, live])
+            logp = np.log(both)
+            spread = logp.iloc[:, 0]-beta*logp.iloc[:, 1]
+            s = row['Spread Std']
+            z = (spread-row['Spread Mean'])/s
+            np.testing.assert_allclose([spread.iloc[:len(hist)].mean(), spread.iloc[:len(hist)].std()],
+                                       [row['Spread Mean'], s], atol=1e-7)
+            changes = both.pct_change()
+            form = changes.iloc[1:len(hist)]
+            m = formation_market_returns().loc[form.index]
+            covs = [form.iloc[:, j].cov(m) for j in [0, 1]]
+            # Shrink single-stock market betas halfway to one before hedging market exposure.
+            mb = .5 + .5*np.array(covs)/m.var()
+            market_ratio = np.clip(mb[0]/mb[1], .5, 2.) if min(mb) > 0 else 1.
+            fz = z.iloc[:len(hist)].to_numpy()
+            phi = np.polyfit(fz[:-1], fz[1:], 1)[0]
+            hl = -np.log(2)/np.log(phi) if 0 < phi < 1 else np.inf
+            rolling = (spread-spread.rolling(63).mean())/spread.rolling(63).std()
+            recent_corr = changes.iloc[:, 0].rolling(21).corr(changes.iloc[:, 1])
+            inward = np.sign(z) * z.diff() < 0
+            start = len(hist)-1
+            rows = audit.get_group((w, a, b)).set_index('Date')
+            assert rows.index.equals(idx)
+            np.testing.assert_allclose(rows.z, z.loc[idx], atol=1e-7)
+            actions = np.where(rows.Action.notna(), rows.Position, np.nan)
+            book.append(Pair(row['Industry Group'], a, b, beta, np.clip(form.std().iloc[0]/form.std().iloc[1], .5, 2.),
+                             market_ratio, (form.iloc[:, 0]-form.iloc[:, 1]).std()/2, hl, s,
+                             live.to_numpy(), z.iloc[start:].to_numpy(), inward.iloc[start:].to_numpy(),
+                             recent_corr.iloc[start:].to_numpy(), rolling.iloc[start:].to_numpy(),
+                             actions, rows.Action.eq('Re-entry').to_numpy()))
+        result.append((idx, rf.loc[idx].to_numpy(), book))
+    return result
+
+
+def admit(p, i, direction, gate, rate, remaining):
+    # i is the fill offset in the price array and the SIGNAL offset in the feature arrays.
+    if gate == 'turn inward':
+        return p.inward[i]
+    if gate == 'recent correlation':
+        return p.correlation[i] >= .60
+    if gate == 'rolling agreement':
+        return direction*p.moving_z[i] <= -1
+    if gate == 'opportunity hurdle':
+        # Approximate potential convergence per dollar gross less 6 bp round trip
+        # and 20 sessions of foregone Treasury accrual. Minimum edge cushion 1%.
+        return abs(p.z[i])*p.sigma/(1+abs(p.beta)) > .01 + .0006 + 20*rate
+    if gate == 'window runway':
+        return remaining >= 20
+    if gate == 'first entries':
+        return not p.reentry[i]
+    return True
+
+
+def fresh_orders(p, mode):
+    """Independent signal stream using the project's permanent within-window stop."""
+    if mode == 'rolling center':
+        signal = p.moving_z
+    elif mode == 'hybrid center':
+        signal = (p.z+p.moving_z)/2
+    else:
+        signal = p.z
+    events = np.full(len(p.px), np.nan)
+    blocked, direction = False, 0
+    for i, score in enumerate(signal[:-1]):
+        order, blocked = decide_order(direction, score, blocked, 1.5, 0., 5.)
+        if i == len(events)-1:
+            order = (0, 'End of window') if direction else None
+        if order:
+            target, _ = order
+            if mode == 'confirmed entry' and target and not p.inward[i]:
+                continue
+            events[i] = direction = target
+    return events
+
+
+def replay(p, rates, rules, funding):
+    hedge = {'EG': p.beta, 'equal dollars': 1., 'vol balance': p.vol_ratio,
+             'market balance': p.market_ratio, 'half shrink': (1+p.beta)/2}[rules.hedge]
+    cash, ua, ub = 1., 0., 0.
+    direction, entry, trades = 0, -1, 0
+    nav = np.empty(len(rates))
+    events = p.events if rules.signal == 'shadow' else fresh_orders(p, rules.signal)
+    for i, ((a, b), rate, event) in enumerate(zip(p.px, rates, events)):
+        if direction:
+            last_a, last_b = p.px[i-1]
+            cash -= funding.borrow/252 * (-min(ua*last_a, 0)-min(ub*last_b, 0))
+            age = i-1-entry
+            # Decide at previous close. No re-entry until a fresh shadow entry occurs.
+            timed = rules.exit == '20-day exit' and age >= 19
+            stalled = rules.exit == 'stalled exit' and age >= 9 and direction*(p.z[i]-p.z[entry+1]) <= 0
+            target_hit = rules.exit == 'half convergence' and direction*p.z[i] >= .5*direction*p.z[entry]
+            if event == 0 or timed or stalled or target_hit:
+                cash += ua*a + ub*b - funding.fee*(abs(ua*a)+abs(ub*b))
+                ua = ub = 0.
+                direction = 0
+        else:
+            cash *= 1+funding.sweep*rate
+            if np.isfinite(event) and event != 0 and admit(p, i, event, rules.gate, rate, len(rates)-i-1):
+                direction, entry = int(event), i
+                gross = cash/(1+funding.fee)
+                ua = direction*gross/((1+abs(hedge))*a)
+                ub = -direction*hedge*gross/((1+abs(hedge))*b)
+                cash -= ua*a+ub*b+funding.fee*gross
+                trades += 1
+        nav[i] = cash + ua*a + ub*b
+    assert direction == 0 and np.isfinite(nav).all() and nav.min() > 0
+    return nav, trades
+
+
+def weights(book, method):
+    if method == 'industry balance':
+        groups = [p.industry for p in book]
+        return np.array([1/(len(set(groups))*groups.count(g)) for g in groups])
+    if method == 'name overlap':
+        legs = [t for p in book for t in (p.a, p.b)]
+        raw = [1/max(legs.count(p.a), legs.count(p.b)) for p in book]
+    elif method == 'fast half-life':
+        raw = [1 if p.half_life <= 10 else 0 for p in book]
+    elif method == 'inverse risk':
+        raw = [1/p.risk for p in book]
+    else:
+        raw = np.ones(len(book))
+    return np.array(raw)/sum(raw) if sum(raw) else np.zeros(len(book))
+
+
+@lru_cache(None)
+def pair_returns(rules, funding):
+    parts, count = [], 0
+    for dates, rates, book in get_book(rules.schedule):
+        ws = weights(book, rules.budget)
+        nav = (1-ws.sum())*np.cumprod(1+funding.sweep*rates)
+        for pair, w in zip(book, ws):
+            if w > 0:
+                path, n = replay(pair, rates, rules, funding)
+                nav += w*path
+                count += n
+        parts.append(pd.Series(nav/np.r_[1., nav[:-1]]-1, index=dates))
+    return pd.concat(parts), count
+
+
+def individual_rules():
+    cases = {'Published EG': Rules()}
+    for field, options in [('hedge', ['equal dollars', 'vol balance', 'market balance', 'half shrink']),
+                           ('gate', ['turn inward', 'recent correlation', 'rolling agreement', 'opportunity hurdle',
+                                     'window runway', 'first entries']),
+                           ('exit', ['20-day exit', 'stalled exit', 'half convergence']),
+                           ('budget', ['industry balance', 'name overlap', 'fast half-life', 'inverse risk']),
+                           ('signal', ['permanent stop', 'rolling center', 'hybrid center', 'confirmed entry']),
+                           ('schedule', list(SCHEDULES)[1:])]:
+        for option in options:
+            cases[option] = replace(Rules(), **{field: option})
+    return cases
+
+
+def mix(books, weights_by_window):
+    """Each row of weights is committed before the half-year starts. Shares then drift."""
+    d, _ = calendar()
+    result = []
+    for (_, window), weights_ in zip(d.groupby('Window', sort=False), weights_by_window, strict=True):
+        weights_ = np.asarray(weights_)
+        assert np.isclose(weights_.sum(), 1) and (weights_ >= 0).all()
+        legs = books.loc[window.index]
+        nav = (1+legs).cumprod().to_numpy() @ weights_
+        result.extend(nav/np.r_[1., nav[:-1]]-1)
+    return pd.Series(result, index=d.index)
+
+
+def constant_mix(books, weights_):
+    return mix(books, [weights_]*calendar()[0].Window.nunique())
+
+
+def spy_sleeve(funding):
+    """Buy first close, sell last close each half-year. Charge both fills."""
+    d, rf = calendar()
+    r = market().pct_change().loc[d.index].copy()
+    assert r.notna().all()
+    for _, frame in d.groupby('Window'):
+        first, last = frame.index[[0, -1]]
+        r.at[first] = (1+funding.sweep*rf.at[first])/(1+funding.fee)-1
+        r.at[last] = (1+r.at[last])*(1-funding.fee)-1
+    return r
+
+
+def strategy_rules():
+    singles = individual_rules()
+    # Initial combinations specified before comparing the first screen.
+    variants = dict(singles)
+    for field, opts in [('gate', ['turn inward', 'rolling agreement', 'opportunity hurdle', 'recent correlation']),
+                        ('budget', ['industry balance', 'inverse risk', 'name overlap']),
+                        ('exit', ['20-day exit', 'half convergence', 'stalled exit']),
+                        ('schedule', ['quarterly reset', 'wider universe', 'nearer exit'])]:
+        for opt in opts:
+            variants['equal + '+opt] = replace(Rules(hedge='equal dollars'), **{field: opt})
+    # Follow-up after the first screen: cross the two strongest sizing ideas with
+    # industry budgets, recent co-movement, and a wider entry. Keep every crossing.
+    for hedge in ['equal dollars', 'vol balance']:
+        for budget in ['equal', 'industry balance']:
+            for gate in ['all', 'recent correlation']:
+                for sched in ['published', 'wide entry']:
+                    rules = Rules(hedge=hedge, budget=budget, gate=gate, schedule=sched)
+                    if rules not in variants.values():
+                        label = ' + '.join(x for x in [hedge, budget, gate, sched]
+                                           if x not in ('equal', 'all', 'published'))
+                        variants[label] = rules
+    for signal in ['permanent stop', 'confirmed entry', 'hybrid center', 'rolling center']:
+        variants['equal + '+signal] = Rules(hedge='equal dollars', signal=signal)
+    return variants
+
+
+FULL_CORE = 'equal dollars + industry balance + wide entry'
+EARLY_CORE = 'equal dollars + industry balance + recent correlation'
+CORE_MIX = 'half wide entry, half correlation gate'
+TIMING = ('prior-year gate', 'prior-vol scaling', 'bill hurdle scaling')
+
+
+def exposure_schedule(book, policy, lookback=252, yield_trigger=.03):
+    d, rf = calendar()
+    excess = book-rf
+    allocations = {}
+    for _, window in d.groupby('Window'):
+        first = window.index[0]
+        sample = excess.loc[excess.index < first].tail(lookback)
+        w = 1.
+        if policy == 'bill hurdle scaling':
+            annual_yield = np.expm1(252*np.log1p(rf.at[first]))
+            w = .5 if annual_yield >= yield_trigger else 1.
+        elif len(sample) == lookback:
+            if policy == 'prior-year gate':
+                w = float(sample.mean() > 0)
+            elif policy == 'prior-vol scaling':
+                vol = sample.std()*np.sqrt(252)
+                w = min(1., .03/vol) if vol > 0 else 1.
+        allocations[first] = w
+    return pd.Series(allocations, name='Fraction of pairs budget funded')
+
+
+def adjust_exposure(book, policy, funding):
+    _, rf = calendar()
+    amounts = exposure_schedule(book, policy)
+    return mix(pd.concat([book, rf*funding.sweep], axis=1), [[w, 1-w] for w in amounts])
+
+
+def catalog(funding=Funding()):
+    curves, counts = {}, {}
+    for name, rules in strategy_rules().items():
+        curves[name], counts[name] = pair_returns(rules, funding)
+    for name, members in {
+        'schedule ensemble': ['equal dollars', 'equal + quarterly reset', 'equal + wider universe'],
+        'entry ensemble': ['equal dollars', 'equal + rolling agreement', 'equal + turn inward'],
+        'risk ensemble': ['equal dollars', 'equal + industry balance', 'equal + inverse risk'],
+        'exit ensemble': ['equal dollars', 'equal + half convergence', 'equal + stalled exit'],
+        CORE_MIX: [FULL_CORE, EARLY_CORE],
+    }.items():
+        curves[name] = constant_mix(pd.DataFrame({m: curves[m] for m in members}), [1/len(members)]*len(members))
+    # Final follow-up: apply the same three cash policies to the finalists and to
+    # a 50/50 combination. Preserve the equal-dollar controls from the first screen.
+    for core in ['equal dollars', FULL_CORE, EARLY_CORE, CORE_MIX]:
+        for policy in TIMING:
+            label = policy if core == 'equal dollars' else f'{core} / {policy}'
+            curves[label] = adjust_exposure(curves[core], policy, funding)
+    pure = list(curves)
+    spy = spy_sleeve(funding)
+    # Limit equity exposure to 50% in pairs mandates. Risk benchmarks sit outside the search.
+    for name in pure:
+        for pct in (10, 20, 30, 50):
+            curves[f'{name} | SPY {pct}%'] = constant_mix(pd.concat([curves[name], spy], axis=1), [1-pct/100, pct/100])
+    return pd.DataFrame(curves), pd.Series(counts, name='round trips'), pure
+
+
+def sharpe(excess):
+    return np.sqrt(252)*excess.mean()/excess.std()
+
+
+def summary(curves):
+    _, rf = calendar()
+    excess = curves.sub(rf, axis=0)
+    def dd(series):
+        wealth = (1+series).cumprod()
+        return (1-wealth/wealth.cummax().clip(lower=1)).max()*100
+    return pd.DataFrame({
+        'Full': sharpe(excess), 'Pre-3y': sharpe(excess.loc[excess.index < THREE]),
+        'Last 3y': sharpe(excess.loc[excess.index >= THREE]), 'Pre-4y': sharpe(excess.loc[excess.index < FOUR]),
+        'Last 4y': sharpe(excess.loc[excess.index >= FOUR]), 'Ex 2020–22': sharpe(excess.loc[~excess.index.year.isin([2020,2021,2022])]),
+        'CAGR %': np.expm1(np.log1p(curves).mean()*252)*100, 'Vol %': curves.std()*np.sqrt(252)*100,
+        'Drawdown %': curves.apply(dd)})
+
+
+def walk_forward(curves, years=3):
+    """Expanding selection at flat half-year boundaries. All candidates funded identically."""
+    d, rf = calendar()
+    picks, pieces = [], []
+    for w, window in d.groupby('Window'):
+        first = window.index[0]
+        if first < d.index[0]+pd.DateOffset(years=years):
+            continue
+        train = curves.loc[curves.index < first]
+        label = sharpe(train.sub(rf.loc[train.index], axis=0)).idxmax()
+        picks.append((first, label))
+        pieces.append(curves.loc[window.index, label])
+    return pd.concat(pieces), pd.DataFrame(picks, columns=['Start', 'Selected'])
+
+
+def paired_interval(a, b, block=63, draws=3000):
+    """Paired circular block resampling of daily excess returns, conditional on two fixed rules."""
+    assert a.index.equals(b.index)
+    x, y = a.to_numpy(), b.to_numpy()
+    rng = np.random.default_rng(1123)
+    delta = []
+    for starts in np.array_split(rng.integers(len(x), size=(draws, int(np.ceil(len(x)/block)))), 30):
+        ix = ((starts[:, :, None]+np.arange(block)) % len(x)).reshape(len(starts), -1)[:, :len(x)]
+        aa, bb = x[ix], y[ix]
+        delta.extend(np.sqrt(252)*(aa.mean(axis=1)/aa.std(axis=1, ddof=1)-bb.mean(axis=1)/bb.std(axis=1, ddof=1)))
+    return np.quantile(delta, [.025, .975])
+
+
+def simultaneous_sharpe_bound(candidates, benchmark, block=63, draws=3000):
+    """One-sided 95% lower bounds for Sharpe differences over a fixed candidate menu.
+
+    Inputs are daily excess returns on identical dates. Resample identical circular
+    blocks across columns and take the maximum centered Sharpe error in each draw.
+    Block sums and sums of squares give the same sample Sharpes as expanding rows.
+    """
+    assert candidates.index.equals(benchmark.index)
+    values = np.column_stack([candidates, benchmark])
+    n = len(values)
+    assert 0 < block <= n and np.isfinite(values).all()
+    moments = np.column_stack([values, values**2])
+    extended = np.vstack([moments, moments[:block]])
+    prefix = np.vstack([np.zeros(moments.shape[1]), extended.cumsum(axis=0)])
+    full, rest = divmod(n, block)
+    blocks = prefix[block:block+n]-prefix[:n]
+    tails = prefix[rest:rest+n]-prefix[:n]
+    point = values.mean(axis=0)/values.std(axis=0, ddof=1)*np.sqrt(252)
+    improvement = point[:-1]-point[-1]
+    rng = np.random.default_rng(1123)
+    maxima = []
+    for starts in np.array_split(rng.integers(n, size=(draws, full+1)), 100):
+        sums = blocks[starts[:, :full]].sum(axis=1) + tails[starts[:, -1]]
+        total, sq_total = np.hsplit(sums, 2)
+        variance = (sq_total-total**2/n)/(n-1)
+        boot = np.sqrt(252)*total/n/np.sqrt(variance)
+        errors = boot[:, :-1]-boot[:, -1:]-improvement
+        maxima.extend(errors.max(axis=1))
+    assert np.isfinite(maxima).all()
+    return pd.Series(improvement-np.quantile(maxima,.95), index=candidates.columns)
