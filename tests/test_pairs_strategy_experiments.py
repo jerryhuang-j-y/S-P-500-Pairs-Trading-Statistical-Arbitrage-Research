@@ -9,7 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from pairs_strategy_experiments import (
-    Funding, Pair, Rules, exposure_schedule, replay, simultaneous_sharpe_bound,
+    Funding, Pair, Rules, exposure_schedule, funded_portfolio, replay, simultaneous_sharpe_bound,
 )
 
 
@@ -39,13 +39,32 @@ class StrategyExperimentTests(unittest.TestCase):
         idx = pd.date_range('2020-01-01', periods=9)
         windows = pd.DataFrame({'Window':[1]*3+[2]*3+[3]*3}, index=idx)
         rf = pd.Series(.001, index=idx)
-        shadow = rf+np.repeat([-.002, .003, -.004], 3)
+        shadow = pd.Series(np.repeat([-.002, .003, -.004], 3), index=idx)
         with patch('pairs_strategy_experiments.calendar', return_value=(windows, rf)):
-            result = exposure_schedule(shadow,'prior-year gate',lookback=3)
+            result = exposure_schedule(shadow,'trading profit gate',lookback=3)
             np.testing.assert_array_equal(result, [1.,0.,1.])
             shadow.iloc[3:] = -.1
-            changed = exposure_schedule(shadow,'prior-year gate',lookback=3)
+            changed = exposure_schedule(shadow,'trading profit gate',lookback=3)
             np.testing.assert_array_equal(changed.iloc[:2], result.iloc[:2])
+
+    def test_round_trips_follow_funded_windows_and_count_each_close_once(self):
+        idx = pd.date_range('2020-01-01', periods=6)
+        windows = pd.DataFrame({'Window': [1, 1, 2, 2, 3, 3]}, index=idx)
+        bills = pd.Series(.001, index=idx)
+        paper = pd.Series(.01, index=idx)
+        trading = paper - bills
+        closes = pd.Series([0, 1, 1, 2, 1, 1], index=idx)
+        schedule = pd.Series([1., 0., .5], index=idx[::2])
+        with (patch('pairs_strategy_experiments.calendar', return_value=(windows, bills)),
+              patch('pairs_strategy_experiments.pair_history', side_effect=[(paper, closes),(trading, closes)]) as history,
+              patch('pairs_strategy_experiments.exposure_schedule', return_value=schedule) as exposure,
+              patch('pairs_strategy_experiments.spy_sleeve', return_value=bills)):
+            r, actual, _ = funded_portfolio(Rules(), 'trading profit gate', .1)
+            self.assertEqual(history.call_args.args[1].sweep, 0.)
+            exposure.assert_called_once_with(trading, 'trading profit gate')
+            np.testing.assert_array_equal(actual, [0, 1, 0, 0, 1, 1])
+            np.testing.assert_allclose(r.iloc[2:4], bills.iloc[2:4])
+            self.assertAlmostEqual(r.iloc[4], .45*.01 + .55*.001)
 
     def test_block_summary_matches_explicit_circular_resampling(self):
         rng = np.random.default_rng(7)

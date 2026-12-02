@@ -1,6 +1,7 @@
 """Historical experiments on the saved next-close Engle–Granger books (notebook 22)."""
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import product
 import io
 import json
 import zipfile
@@ -47,7 +48,34 @@ SCHEDULES = {
 }
 
 
+INHERITED = 'Notebook 17 winner'
+GRID_PARAMETERS = ['formation_months', 'trading_months', 'correlation_threshold', 'eg_significance',
+                   'entry_z', 'exit_z', 'stop_z', 'reentry_method']
+
+
+@lru_cache(None)
+def ranked_grid():
+    """Use notebook 17's completed grid, score, and tie breakers."""
+    grid = pd.read_csv(GRID/'grid_summary.csv')
+    manifest = json.loads((GRID/'search_manifest.json').read_text())
+    expected = pd.DataFrame(manifest['parameters'])
+    def ordered(frame):
+        return frame[GRID_PARAMETERS].sort_values(GRID_PARAMETERS).reset_index(drop=True)
+    pd.testing.assert_frame_equal(ordered(grid), ordered(expected), check_dtype=False)
+    assert grid.Status.eq('complete').all() and grid['Annualized Volatility'].gt(0).all()
+    grid['Return / Volatility'] = grid['Annualized Return']/grid['Annualized Volatility']
+    order = ['Return / Volatility', 'Annualized Volatility', 'Maximum Drawdown', *GRID_PARAMETERS]
+    return grid.sort_values(order, ascending=[False]+[True]*(len(order)-1)).reset_index(drop=True)
+
+
 def book_path(name):
+    if name == INHERITED:
+        winner = ranked_grid().iloc[0]
+        path = GRID/Path(winner['Output Folder']).name
+        params = json.loads((path/'parameters.json').read_text())
+        assert params['run_id'] == GRID.name and params['cost_bps_per_leg'] == 3
+        assert all(winner[key] == params[key] for key in GRID_PARAMETERS)
+        return path
     form, trade, corr, entry, exit_z, stop = SCHEDULES[name]
     return GRID / (f'formation_months_{form}_trading_months_{trade}_correlation_threshold_{corr}'
                    f'_eg_significance_0.01_entry_z_{entry}_exit_z_{exit_z}_stop_z_{stop}_reentry_retreat_1')
@@ -203,7 +231,7 @@ def fresh_orders(p, mode):
     return events
 
 
-def replay(p, rates, rules, funding):
+def replay(p, rates, rules, funding, *, completed=None):
     hedge = {'EG': p.beta, 'equal dollars': 1., 'vol balance': p.vol_ratio,
              'market balance': p.market_ratio, 'half shrink': (1+p.beta)/2}[rules.hedge]
     cash, ua, ub = 1., 0., 0.
@@ -221,6 +249,8 @@ def replay(p, rates, rules, funding):
             target_hit = rules.exit == 'half convergence' and direction*p.z[i] >= .5*direction*p.z[entry]
             if event == 0 or timed or stalled or target_hit:
                 cash += ua*a + ub*b - funding.fee*(abs(ua*a)+abs(ub*b))
+                if completed is not None:
+                    completed[i] += 1
                 ua = ub = 0.
                 direction = 0
         else:
@@ -254,18 +284,24 @@ def weights(book, method):
 
 
 @lru_cache(None)
-def pair_returns(rules, funding):
-    parts, count = [], 0
+def pair_history(rules, funding):
+    parts, trips = [], []
     for dates, rates, book in get_book(rules.schedule):
+        completed = np.zeros(len(dates), dtype=int)
         ws = weights(book, rules.budget)
         nav = (1-ws.sum())*np.cumprod(1+funding.sweep*rates)
         for pair, w in zip(book, ws):
             if w > 0:
-                path, n = replay(pair, rates, rules, funding)
+                path, _ = replay(pair, rates, rules, funding, completed=completed)
                 nav += w*path
-                count += n
+        trips.append(pd.Series(completed, index=dates))
         parts.append(pd.Series(nav/np.r_[1., nav[:-1]]-1, index=dates))
-    return pd.concat(parts), count
+    return pd.concat(parts), pd.concat(trips)
+
+
+def pair_returns(rules, funding):
+    returns, trips = pair_history(rules, funding)
+    return returns, int(trips.sum())
 
 
 def individual_rules():
@@ -312,52 +348,33 @@ def spy_sleeve(funding):
 
 
 def strategy_rules():
-    singles = individual_rules()
-    # Initial combinations specified before comparing the first screen.
-    variants = dict(singles)
-    for field, opts in [('gate', ['turn inward', 'rolling agreement', 'opportunity hurdle', 'recent correlation']),
-                        ('budget', ['industry balance', 'inverse risk', 'name overlap']),
-                        ('exit', ['20-day exit', 'half convergence', 'stalled exit']),
-                        ('schedule', ['quarterly reset', 'wider universe', 'nearer exit'])]:
-        for opt in opts:
-            variants['equal + '+opt] = replace(Rules(hedge='equal dollars'), **{field: opt})
-    # Follow-up after the first screen: cross the two strongest sizing ideas with
-    # industry budgets, recent co-movement, and a wider entry. Keep every crossing.
-    for hedge in ['equal dollars', 'vol balance']:
-        for budget in ['equal', 'industry balance']:
-            for gate in ['all', 'recent correlation']:
-                for sched in ['published', 'wide entry']:
-                    rules = Rules(hedge=hedge, budget=budget, gate=gate, schedule=sched)
-                    if rules not in variants.values():
-                        label = ' + '.join(x for x in [hedge, budget, gate, sched]
-                                           if x not in ('equal', 'all', 'published'))
-                        variants[label] = rules
-    for signal in ['permanent stop', 'confirmed entry', 'hybrid center', 'rolling center']:
-        variants['equal + '+signal] = Rules(hedge='equal dollars', signal=signal)
+    variants = {}
+    for hedge, budget, gate in product(['EG', 'equal dollars', 'vol balance'],
+                                       ['equal', 'industry balance'], ['all', 'recent correlation']):
+        changes = [v for v, default in [(hedge, 'EG'), (budget, 'equal'), (gate, 'all')] if v != default]
+        name = ' + '.join(changes) if changes else INHERITED
+        variants[name] = Rules(schedule=INHERITED, hedge=hedge, budget=budget, gate=gate)
     return variants
 
 
-FULL_CORE = 'equal dollars + industry balance + wide entry'
-EARLY_CORE = 'equal dollars + industry balance + recent correlation'
-CORE_MIX = 'half wide entry, half correlation gate'
-TIMING = ('prior-year gate', 'prior-vol scaling', 'bill hurdle scaling')
+POLICIES = ('always funded', 'trading profit gate', 'trading volatility scaling')
+SPY_WEIGHTS = (0., .1, .2, .3, .5)
 
 
-def exposure_schedule(book, policy, lookback=252, yield_trigger=.03):
-    d, rf = calendar()
-    excess = book-rf
+def exposure_schedule(signal_returns, policy, lookback=252):
+    """Use only completed sessions of the supplied paper return stream at each reset."""
+    if policy not in POLICIES:
+        raise ValueError(f"Unknown funding policy: {policy}")
+    d, _ = calendar()
     allocations = {}
     for _, window in d.groupby('Window'):
         first = window.index[0]
-        sample = excess.loc[excess.index < first].tail(lookback)
+        sample = signal_returns.loc[signal_returns.index < first].tail(lookback)
         w = 1.
-        if policy == 'bill hurdle scaling':
-            annual_yield = np.expm1(252*np.log1p(rf.at[first]))
-            w = .5 if annual_yield >= yield_trigger else 1.
-        elif len(sample) == lookback:
-            if policy == 'prior-year gate':
+        if len(sample) == lookback:
+            if policy == 'trading profit gate':
                 w = float(sample.mean() > 0)
-            elif policy == 'prior-vol scaling':
+            elif policy == 'trading volatility scaling':
                 vol = sample.std()*np.sqrt(252)
                 w = min(1., .03/vol) if vol > 0 else 1.
         allocations[first] = w
@@ -365,36 +382,47 @@ def exposure_schedule(book, policy, lookback=252, yield_trigger=.03):
 
 
 def adjust_exposure(book, policy, funding):
+    """Reproduce the original standalone diagnostics on daily excess returns."""
     _, rf = calendar()
-    amounts = exposure_schedule(book, policy)
+    amounts = exposure_schedule(book-rf, policy)
     return mix(pd.concat([book, rf*funding.sweep], axis=1), [[w, 1-w] for w in amounts])
 
 
-def catalog(funding=Funding()):
-    curves, counts = {}, {}
-    for name, rules in strategy_rules().items():
-        curves[name], counts[name] = pair_returns(rules, funding)
-    for name, members in {
-        'schedule ensemble': ['equal dollars', 'equal + quarterly reset', 'equal + wider universe'],
-        'entry ensemble': ['equal dollars', 'equal + rolling agreement', 'equal + turn inward'],
-        'risk ensemble': ['equal dollars', 'equal + industry balance', 'equal + inverse risk'],
-        'exit ensemble': ['equal dollars', 'equal + half convergence', 'equal + stalled exit'],
-        CORE_MIX: [FULL_CORE, EARLY_CORE],
-    }.items():
-        curves[name] = constant_mix(pd.DataFrame({m: curves[m] for m in members}), [1/len(members)]*len(members))
-    # Final follow-up: apply the same three cash policies to the finalists and to
-    # a 50/50 combination. Preserve the equal-dollar controls from the first screen.
-    for core in ['equal dollars', FULL_CORE, EARLY_CORE, CORE_MIX]:
-        for policy in TIMING:
-            label = policy if core == 'equal dollars' else f'{core} / {policy}'
-            curves[label] = adjust_exposure(curves[core], policy, funding)
-    pure = list(curves)
-    spy = spy_sleeve(funding)
-    # Limit equity exposure to 50% in pairs mandates. Risk benchmarks sit outside the search.
-    for name in pure:
-        for pct in (10, 20, 30, 50):
-            curves[f'{name} | SPY {pct}%'] = constant_mix(pd.concat([curves[name], spy], axis=1), [1-pct/100, pct/100])
-    return pd.DataFrame(curves), pd.Series(counts, name='round trips'), pure
+def funded_portfolio(rule, policy, spy_weight, funding=Funding()):
+    """Fund exactly one paper book and count only completed trades in funded windows."""
+    book, paper_trips = pair_history(rule, funding)
+    # Use the same trades, fees and borrow with a zero cash sweep for the decision.
+    trading, _ = pair_history(rule, replace(funding, sweep=0.))
+    amounts = exposure_schedule(trading, policy)
+    cash = calendar()[1]*funding.sweep
+    weights = [[(1-spy_weight)*w, (1-spy_weight)*(1-w), spy_weight] for w in amounts]
+    returns = mix(pd.concat([book, cash, spy_sleeve(funding)], axis=1), weights)
+    funded = amounts.reindex(book.index, method='ffill').gt(0) & (spy_weight < 1)
+    return returns, paper_trips.where(funded, 0), amounts
+
+
+def catalog():
+    curves = {}
+    for book, rule in strategy_rules().items():
+        for policy, w in product(POLICIES, SPY_WEIGHTS):
+            curves[book, policy, w] = funded_portfolio(rule, policy, w)[0]
+    result = pd.DataFrame(curves)
+    result.columns.names = ['Book', 'Funding', 'SPY weight']
+    return result
+
+
+def first_best(series):
+    """Resolve numerical ties by the declared menu order."""
+    return series.index[np.isclose(series, series.max(), atol=1e-10, rtol=0)][0]
+
+
+def best_book_first(curves, rf):
+    """Rank bare books first. Then rank funded allocations only for that period's top book."""
+    scores = sharpe(curves.sub(rf.loc[curves.index], axis=0))
+    bare = scores.xs(('always funded', 0.), level=('Funding', 'SPY weight'))
+    book = first_best(bare)
+    policy, w = first_best(scores.loc[book])
+    return book, policy, w
 
 
 def sharpe(excess):
@@ -424,9 +452,9 @@ def walk_forward(curves, years=3):
         if first < d.index[0]+pd.DateOffset(years=years):
             continue
         train = curves.loc[curves.index < first]
-        label = sharpe(train.sub(rf.loc[train.index], axis=0)).idxmax()
+        label = first_best(sharpe(train.sub(rf.loc[train.index], axis=0)))
         picks.append((first, label))
-        pieces.append(curves.loc[window.index, label])
+        pieces.append(curves[label].loc[window.index])
     return pd.concat(pieces), pd.DataFrame(picks, columns=['Start', 'Selected'])
 
 
