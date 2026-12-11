@@ -1,7 +1,7 @@
 <!-- The active workflow below supersedes historical experiment descriptions later in this research log. -->
 # Pairs Trading Project
 
-This project investigates pairs trading among historical S&P 500 constituents using daily adjusted prices, industry grouping, and rolling cointegration tests. Data preparation and initial strategy experiments are implemented; parameter tuning and final out-of-sample evaluation remain in progress.
+This project investigates pairs trading among historical S&P 500 constituents using daily adjusted prices, industry grouping, and rolling cointegration tests. The notebooks follow the investigation from data checks and the Engle–Granger baseline through clustered baskets, after-cost trading experiments and portfolio searches with SPY. [Notebook reading order](notebooks/README.md)
 
 **Author:** Jerry Huang
 **Project status:** Research in progress 
@@ -10,6 +10,7 @@ This project investigates pairs trading among historical S&P 500 constituents us
 ## Contents
 
 - [Project overview](#project-overview)
+- [Notebook reading order](notebooks/README.md)
 - [Repository structure](#repository-structure)
 - [Setup and reproduction](#setup-and-reproduction)
 - [Data sources and universe](#data-sources-and-universe)
@@ -45,14 +46,9 @@ pairs_trading_project/
 ├── README.md
 ├── environment_ptp.yml
 ├── notebooks/
-│   ├── 01_data_download.ipynb
-│   ├── 02_1_stock_coverage.ipynb
-│   ├── 02_2_split_analysis.ipynb
-│   ├── 02_3_gics_download.ipynb
-│   ├── 02_4_stock_time_series.ipynb
-│   ├── 03_best_sharpe_zero_cost.ipynb
-│   ├── 05_... through 11_... (analysis and optional experiments)
-│   └── archive/ (historical pair selection and grid searches)
+│   ├── README.md (reading order and former notebook numbers)
+│   ├── 01_* to 08_* (research notebooks grouped by section)
+│   └── archive/ (original training studies and historical order-netting experiment)
 ├── data/
 │   ├── historical/
 │   ├── Filter_historical/
@@ -98,18 +94,16 @@ After activating the environment, install the additional calendar dependency wit
 
 ### Execution order
 
-1. Run notebooks 01 and 02 as before for data preparation (unchanged).
-2. Review [`configs/best_sharpe_zero_cost.yaml`](configs/best_sharpe_zero_cost.yaml). It freezes the original training best-Sharpe zero-cost configuration: 18/6-month windows, correlation 0.8, EG 0.01, and entry/exit/stop 1.5/0.5/4.0.
-3. Run [`03_best_sharpe_zero_cost.ipynb`](notebooks/03_best_sharpe_zero_cost.ipynb), or `venv/bin/python scripts/run_selected_backtest.py` from the project root. Requires PyYAML. Only this one configuration runs; no grid search is launched.
-4. Run reports 05–07, 10, and 11 as needed. Notebooks 08 and 09 are optional execution/Kalman experiments; they use the same YAML configuration and full period but require their own execution. Factor report 10 shows missing source-data dates explicitly; its cached external factors may not cover the full backtest.
+For the complete sequence and links to every study, see the [notebook reading order](notebooks/README.md).
 
-For an optional new full-data search, use [`04_joint_parameter_grid_search_full_data_zero_cost.ipynb`](notebooks/04_joint_parameter_grid_search_full_data_zero_cost.ipynb). It keeps the original 1,248-combination grid and trading rules, writes separate outputs, and does not replace the frozen YAML winner. It has not been run.
+1. Prepare prices, coverage checks and GICS classifications in section 01. The worked example uses the local membership-filtered and raw price histories.
+2. Follow one pair through selection and trading, then inspect the historical zero-cost grid. The training grid reads the original saved ranking by default and includes an option to run the search. [Worked example](notebooks/02_1_engle_granger_walkthrough.ipynb) · [Training grid](notebooks/02_2_training_grid_search.ipynb)
+3. Run the frozen baseline, or use `venv/bin/python scripts/run_selected_backtest.py` from the project root. It checks the original training winner’s parameter record under the source run named in the YAML. Generated runs are local and ignored by Git. The fixed parameters are 18/6-month windows, correlation above 0.8, 1% EG significance and entry/exit/stop levels of 1.5/0.5/4. [Configuration](configs/best_sharpe_zero_cost.yaml) · [Baseline backtest](notebooks/02_3_frozen_baseline_backtest.ipynb)
+4. Read the baseline diagnostics in section 03, the clustering and basket experiments in 04, and the proposed trading improvements in 05. The re-entry grid supplies the after-cost comparisons used for portfolio allocation in 06 and the combined search in 07.
 
-The rolling evaluation now ends on **2026-08-24**, including the former three-year holdout. Trading starts **2016-07-01**, preserving the original common evaluation start and preceding formation history. Every trading session thereafter is included exactly once. Formation fits use only preceding data. There is no separate untouched holdout in this workflow, so this extension is a retrospective evaluation of previously selected parameters.
+The rolling evaluation covers **2016-07-01 through 2026-08-24**, including the former three-year holdout. Formation fits use preceding observations. The search that selected the frozen parameters ended on **2023-08-24**. A separate optional grid evaluates all 1,248 configurations on the extended history and writes its own results. [Full-period grid](notebooks/02_4_optional_full_period_grid.ipynb)
 
-Complete trade records, pair holdings, portfolio returns, pair selections, and window summaries are saved under `outputs/best_sharpe_zero_cost/<run_id>/<parameters>/`. `latest_result.json` points reports to the exact configured result; reports never choose a new winner on extended data. The old partial final window is recomputed through its full scheduled end rather than retaining an artificial holdout-boundary liquidation. Original grid outputs remain under `outputs/joint_grid_search_zero_cost/`.
-
-Redundant pair-selection and search notebooks are preserved in [`notebooks/archive/`](notebooks/archive/README.md). Their saved outputs and original split remain historical provenance; they are not required for normal runs. Later report outputs were cleared to avoid presenting old-period figures as full-period results. Generated files under `outputs/` are local and ignored by Git.
+The fixed backtest saves trades, holdings, daily portfolio returns, pair selections and window summaries under `outputs/best_sharpe_zero_cost/<run_id>/<parameters>/`. Reports resolve that run through `latest_result.json`. The original grid results live under `outputs/joint_grid_search_zero_cost/`.
 
 ## Data sources and universe
 
@@ -143,7 +137,7 @@ The universe includes companies that appeared in historical S&P 500 membership d
 
 ### Downloads and ticker identity
 
-Source: [01_data_download.ipynb](notebooks/01_data_download.ipynb).
+Source: [01_1_download_prices.ipynb](notebooks/01_1_download_prices.ipynb).
 
 Our scope of analysis is from 2015-01-01 to 2026-08-25 for the S&P 500 companies. We first download all companies' tickers that occured in the S&P 500 during the period from the GitHub repository [historical_sp500_constituents](https://github.com/chinobing/historical_sp500_constituents). This repository contains auto renew the list of S&P 500 historical constituents from 1996/01/02 to present. The source contains membership back to 1996. For downloading, we make one combined list of companies seen during our study period. 
 
@@ -182,7 +176,7 @@ I also found a concrete problem in your current files: the raw COR and ELV histo
 2022, respectively. The filtering matches ticker strings without connecting their earlier identities, ABC and ANTM. Consequently, some historical prices are already downloaded but
   are being discarded during filtering.
 
-Sources: [coverage notebook](notebooks/02_1_stock_coverage.ipynb), [coverage notes](reports/coverage_readme.md).
+Sources: [coverage notebook](notebooks/01_2_membership_and_price_coverage.ipynb), [coverage notes](reports/coverage_readme.md).
 
 The next step of data cleaning is check if the dataset is complete. That is whether each stock has enough price data while it was in the S&P 500. We test the completeness of each stock price by first calculating the theoretical coverage. This is calculated by the membership period of the S&P 500. So, if a stock entered S&P 500 at 2021-01-01 and exit at 2022-01-01, this stock theoretically should have 252 close data for 252 trading days. Then, we calculate the actual number of close data in our dataset and compare it with the theoritical number to get the coverage. Stocks with coverage higher than 90% are qualified, while those that are lower would be further investigated.
 
@@ -238,7 +232,7 @@ FB becomes META at 2022-06-08. META/historical has the full record of FB+META st
 
 ### Split and corporate-action analysis
 
-Sources: [split notebook](notebooks/02_2_split_analysis.ipynb), [split notes](reports/split_analysis_readme.md).
+Sources: [split notebook](notebooks/01_3_stock_split_checks.ipynb), [split notes](reports/split_analysis_readme.md).
 
 Then, we need to check for split to see if Yfinance handled it correctly. We want to make sure every split is adjusted smoothly such that there are no artificial price changes. For YFinance website, it is suggested that Close is the closing price after adjustments for splits. Adjusted close is the closing price after adjustments for all applicable splits and dividend distributions. Close and Adjusted close are both downloaded in our dataset. For this project, Adjusted close price are selected as the main price benchmark as it also includes dividend distribution. Therefore, it more accurately reflect the overall gain of our strategy from the historical price. 
 
@@ -289,7 +283,7 @@ The fourth kind of problem is the special corporate action. This is the case for
 
 ## GICS classification
 
-Sources: [GICS notebook](notebooks/02_3_gics_download.ipynb), [dataset notes](data/gics/README.md).
+Sources: [GICS notebook](notebooks/01_4_gics_classifications.ipynb), [dataset notes](data/gics/README.md).
 
 We download the Global Industry Classification Standard (GICS) data for each stock in our database to better pair stocks up during the pairs selection. The GICS structure consists of 11 sectors, 25 industry groups, 74 industries and 163 sub-industries. GICS has four levels: a 2-digit sector, 4-digit industry group, 6-digit industry, and 8-digit sub-industry.
 
@@ -329,7 +323,7 @@ Now, all GICS_4 codes are downloaded for 616 stocks in our database.
 
 ## Price time-series inspection
 
-Source: [price-chart notebook](notebooks/02_4_stock_time_series.ipynb).
+Source: [price-chart notebook](notebooks/01_5_price_time_series.ipynb).
 
 [TODO: Explain the reusable plot function, adjusted-price series, and per-stock charts saved to `outputs/stock_time_series`.]
 
@@ -337,7 +331,7 @@ Source: [price-chart notebook](notebooks/02_4_stock_time_series.ipynb).
 
 ## Research design and pair selection
 
-Source: [Fixed-parameter rolling backtest](notebooks/03_best_sharpe_zero_cost.ipynb).
+Source: [Fixed-parameter rolling backtest](notebooks/02_3_frozen_baseline_backtest.ipynb).
 
 The active strategy uses the original zero-cost best-Sharpe parameters stored in YAML: 18-month formation, 6-month trading, return correlation above 0.8, EG significance 0.01, and entry/exit/stop z-scores 1.5/0.5/4.0. Both regression directions are tested; the passing direction with the lowest EG p-value is retained. Models stay frozen during each trading window, signals fill at the next close, and a stop blacklists the pair until the next window. Capital is allocated equally among selected pairs.
 
@@ -528,7 +522,7 @@ Current validation outputs are saved under `outputs/validation_all_pairs`: `summ
 
 ## Final testing
 
-**Current workspace status:** `notebooks/04_backtest.ipynb` is empty. Complete this section when the test workflow exists.
+The fixed backtest now includes the former holdout. See the [baseline evaluation](notebooks/02_3_frozen_baseline_backtest.ipynb) for its dates and selection history.
 
 [TODO: State the final frozen strategy, exact test period, selected pairs, capital allocation, costs, and benchmark. Explain how you prevent test data from affecting selection or tuning.]
 
@@ -606,23 +600,23 @@ Current validation outputs are saved under `outputs/validation_all_pairs`: `summ
 
 ### Transaction cost scenarios
 
-Archived notebooks retain the original 5 bps and zero-cost search experiments. The active workflow evaluates only the frozen zero-cost best-Sharpe strategy; it does not rerun either grid. Sharpe continues to use the historical Treasury benchmark.
+Archived notebooks retain the original 5 bps and zero-cost search experiments. The baseline backtest evaluates the frozen zero-cost best-Sharpe strategy. Section 05 introduces after-cost re-entry experiments. Sharpe continues to use the historical Treasury benchmark.
 
 ### Annualized excess return
 
 Performance tables include `Annualized Excess Return`: annualized compounded strategy return minus the annualized Treasury benchmark over the same evaluation dates. Values are stored as decimals (0.01 means 1 percentage point). This is the numerator of the existing Sharpe calculation; it is not a separately compounded excess-return series. The field is included even when volatility is zero and Sharpe is undefined.
 
-### Notebook 13: sector PCA / DBSCAN / Johansen
+### Notebook 04_1: sector PCA / DBSCAN / Johansen
 
-Run [`13_pca_dbscan_johansen_zero_cost.ipynb`](notebooks/13_pca_dbscan_johansen_zero_cost.ipynb), or `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_pca_dbscan_johansen.py` from the project root. Requires scikit-learn in addition to the baseline dependencies. The notebook compares against the existing notebook 3 result; it does not rerun the baseline.
+Run [`04_1_pca_dbscan_johansen_pairs.ipynb`](notebooks/04_1_pca_dbscan_johansen_pairs.ipynb), or `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_pca_dbscan_johansen.py` from the project root. Requires scikit-learn in addition to the baseline dependencies. The notebook compares against the existing notebook 02_3 result; it does not rerun the baseline.
 
 Within each GICS2 sector and formation window, standardize daily log returns (stocks are PCA features), retain at least 80% explained variance, and cluster variance-weighted stock loadings using DBSCAN. Set `min_samples = 2d` and choose `eps` automatically from a normalized chord-distance knee of the sorted neighbor-distance curve. Skip and report sectors with insufficient stocks or no usable knee. Test all within-cluster two-stock combinations using Johansen's sequential trace test at 1%, with BIC-selected 0–10 lagged differences and `det_order=0`.
 
-The new vector execution interface retains Johansen weights and supports more than two constituents; this experiment selects only two-stock baskets. Notebook 3's dates, original trading rules, zero costs, and equal independent account allocation remain fixed. Fingerprinted artifacts, basket holdings, formation diagnostics, representative k-distance plots, and baseline comparisons go to `outputs/pca_dbscan_johansen_zero_cost/`. Both sector grouping and the selection method change relative to the stored GICS4 baseline. This remains retrospective full-period research.
+The new vector execution interface retains Johansen weights and supports more than two constituents; this experiment selects only two-stock baskets. Notebook 02_3's dates, original trading rules, zero costs, and equal independent account allocation remain fixed. Fingerprinted artifacts, basket holdings, formation diagnostics, representative k-distance plots, and baseline comparisons go to `outputs/pca_dbscan_johansen_zero_cost/`. Both sector grouping and the selection method change relative to the stored GICS4 baseline. This remains retrospective full-period research.
 
-### Notebook 14: three-stock Johansen baskets
+### Notebook 04_2: three-stock Johansen baskets
 
-[`14_basket3_pca_dbscan_johansen_zero_cost.ipynb`](notebooks/14_basket3_pca_dbscan_johansen_zero_cost.ipynb) changes only basket size relative to notebook13, reusing its exact stored formation-only clusters after validating the data/settings fingerprint. It tests every unique within-cluster triple, accepts Johansen rank exactly one at 1%, and retains three nonzero mixed-sign coefficients normalized to unit gross weight. Original notebook3 execution thresholds, windows, full period, equal independent account allocation, and zero costs are preserved. Stored notebooks 3 and 13 provide the comparisons.
+[`04_2_three_stock_baskets.ipynb`](notebooks/04_2_three_stock_baskets.ipynb) changes only basket size relative to notebook 04_1, reusing its exact stored formation-only clusters after validating the data/settings fingerprint. It tests every unique within-cluster triple, accepts Johansen rank exactly one at 1%, and retains three nonzero mixed-sign coefficients normalized to unit gross weight. Original notebook 02_3 execution thresholds, windows, full period, equal independent account allocation, and zero costs are preserved. The stored baseline and two-stock clustering runs provide the comparisons.
 
 Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_basket3_johansen.py --screen-only --workers 8`, then execute the notebook for tables, plots, coverage reports, and streaming accounting checks. The strict full backtest stopped on missing selected-stock prices; the agreed workflow completes all screening and reports full-period performance as unavailable. It does not fill prices, drop affected baskets, or add a delisting rule. Omit `--screen-only` to attempt the strict full backtest and resume completed windows. Exhaustive triples use a numerically checked QR calculation of the same BIC lag scores and batched execution tested against the scalar vector engine. Near-singular designs and nearly tied BIC scores fall back to statsmodels. Completed windows resume automatically.
 

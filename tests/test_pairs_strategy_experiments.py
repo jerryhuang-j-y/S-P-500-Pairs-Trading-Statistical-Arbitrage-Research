@@ -47,6 +47,18 @@ class StrategyExperimentTests(unittest.TestCase):
             changed = exposure_schedule(shadow,'trading profit gate',lookback=3)
             np.testing.assert_array_equal(changed.iloc[:2], result.iloc[:2])
 
+    def test_changing_hedge_is_read_only_at_each_entry(self):
+        px = np.array([[100., 100.], [105., 100.], [110., 100.],
+                       [100., 100.], [110., 100.]])
+        pair = Pair('Group', 'A', 'B', 1., 1., 1., .02, 8., .02, px,
+                    np.zeros(6), np.ones(6, dtype=bool), np.ones(6), np.zeros(6),
+                    np.array([1., np.nan, 0., 1., 0.]), np.zeros(5, dtype=bool))
+        ratios = np.array([1., 3., np.nan, 3., np.nan])
+        nav, trips = replay(pair, np.zeros(5), Rules(), Funding(fee=0.), entry_hedges=ratios)
+        # First trade invests 1/2 of equity in A. Second invests 1/4 of its new equity.
+        self.assertEqual(trips, 2)
+        np.testing.assert_allclose(nav, [1., 1.025, 1.05, 1.05, 1.05 * 1.025])
+
     def test_round_trips_follow_funded_windows_and_count_each_close_once(self):
         idx = pd.date_range('2020-01-01', periods=6)
         windows = pd.DataFrame({'Window': [1, 1, 2, 2, 3, 3]}, index=idx)

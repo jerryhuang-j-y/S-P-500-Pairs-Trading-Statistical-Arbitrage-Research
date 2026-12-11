@@ -231,7 +231,7 @@ def fresh_orders(p, mode):
     return events
 
 
-def replay(p, rates, rules, funding, *, completed=None):
+def replay(p, rates, rules, funding, *, completed=None, entry_hedges=None):
     hedge = {'EG': p.beta, 'equal dollars': 1., 'vol balance': p.vol_ratio,
              'market balance': p.market_ratio, 'half shrink': (1+p.beta)/2}[rules.hedge]
     cash, ua, ub = 1., 0., 0.
@@ -257,6 +257,8 @@ def replay(p, rates, rules, funding, *, completed=None):
             cash *= 1+funding.sweep*rate
             if np.isfinite(event) and event != 0 and admit(p, i, event, rules.gate, rate, len(rates)-i-1):
                 direction, entry = int(event), i
+                if entry_hedges is not None:
+                    hedge = entry_hedges[i]
                 gross = cash/(1+funding.fee)
                 ua = direction*gross/((1+abs(hedge))*a)
                 ub = -direction*hedge*gross/((1+abs(hedge))*b)
