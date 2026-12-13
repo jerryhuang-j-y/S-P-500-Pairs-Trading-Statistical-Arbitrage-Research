@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import pandas_market_calendars as mcal
 import statsmodels.api as sm
-from risk_free import annualized_treasury_return, load_treasury_yields
+from risk_free import annualized_treasury_return, load_treasury_yields, treasury_daily_returns
 from statsmodels.tsa.stattools import adfuller, coint
 
 DATA_START = pd.Timestamp("2015-01-01")
@@ -190,7 +190,7 @@ TRADE_COLUMNS = ["A", "B", "Entry Signal Date", "Entry Date", "Direction",
 
 
 def backtest_pair(pair, trading, formation_last, initial_capital,
-                  cost_bps=None, *, entry_z=None, exit_z=None, stop_z=None, reentry_method=None):
+                  cost_bps=None, *, entry_z=None, exit_z=None, stop_z=None, reentry_method=None, cash_returns=None):
     """Run one frozen model with lagged signals, fixed holdings, and a blacklist."""
     if cost_bps is None:
         cost_bps = TRANSACTION_COST_BPS
@@ -228,6 +228,9 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
 
     for i, (date, px, current_z) in enumerate(zip(data.index, price_values, z_values)):
         prior_equity = equity
+        # The prior close determines overnight eligibility, including on fill days.
+        interest = cash * cash_returns[i] if cash_returns is not None and direction == 0 else 0.
+        cash += interest
         before_trade = cash + units @ px
         if before_trade <= 0:
             raise ValueError(f"{a}/{b}: capital exhausted on {date}")
@@ -307,6 +310,7 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
                 pending, blacklisted = decide_order(direction, current_z, blacklisted,
                                                    entry_z, exit_z, stop_z)
         rows.append({
+            **({"Interest ($)": interest} if cash_returns is not None else {}),
             "Date": date, "z": current_z, "Position": direction,
             "Blacklisted": blacklisted, "Equity": equity,
             "Net Return": equity / prior_equity - 1,
@@ -322,7 +326,7 @@ def backtest_pair(pair, trading, formation_last, initial_capital,
     return daily, pd.DataFrame(trades, columns=columns)
 
 
-def combine_accounts(accounts, dates, initial_capital):
+def combine_accounts(accounts, dates, initial_capital, cash_returns=None):
     columns = ["Equity", "Before Trade Equity", "Costs ($)", "Traded Value ($)"]
     if accounts:
         daily = sum((account[columns] for account in accounts))
@@ -332,6 +336,16 @@ def combine_accounts(accounts, dates, initial_capital):
         daily = pd.DataFrame(0.0, index=dates, columns=columns)
         daily[["Equity", "Before Trade Equity"]] = initial_capital
         daily[["Active Pairs", "Blacklisted Pairs"]] = 0
+    if cash_returns is not None:
+        if accounts:
+            daily["Interest ($)"] = sum(a["Interest ($)"] for a in accounts)
+            active = sum(a["Equity"].where(a["Position"].ne(0), 0.) for a in accounts)
+            daily["Capital Utilization"] = active / daily["Equity"]
+        else:
+            equity = initial_capital * np.cumprod(1 + cash_returns)
+            daily["Equity"] = daily["Before Trade Equity"] = equity
+            daily["Interest ($)"] = np.diff(equity, prepend=initial_capital)
+            daily["Capital Utilization"] = 0.
     previous = daily["Equity"].shift(1, fill_value=initial_capital)
     daily["Net Return"] = daily["Equity"] / previous - 1
     daily["Turnover"] = daily["Traded Value ($)"] / daily["Before Trade Equity"]
@@ -371,14 +385,14 @@ def performance_metrics(daily, trades, initial_capital, treasury_yields=None):
 
 def parameter_grid(ranges=None):
     if ranges is not None:
-        names = (*PARAMETER_NAMES, "reentry_method")
+        names = (*PARAMETER_NAMES, "reentry_method") if "reentry_method" in ranges else PARAMETER_NAMES
         if set(ranges) != set(names):
             raise ValueError(f"Grid requires these parameter ranges: {', '.join(names)}")
         for name in names:
             values = ranges[name]
             if not isinstance(values, list) or not values or len(set(values)) != len(values):
                 raise ValueError(f"Grid range {name} must be a nonempty list of unique values")
-        if any(method not in REENTRY_METHODS for method in ranges["reentry_method"]):
+        if any(method not in REENTRY_METHODS for method in ranges.get("reentry_method", [])):
             raise ValueError("Unknown re-entry method in grid")
         if any(value not in EG_GRID for value in ranges["eg_significance"]):
             raise ValueError("Grid supports Engle–Granger significance of 0.01 or 0.05")
@@ -414,13 +428,14 @@ class GridSearch:
     parameters = None
     end_exclusive = HOLDOUT_START
 
-    def __init__(self, project, output=None, cost_bps=5.0, initial_capital=100_000.0, *, end_exclusive=HOLDOUT_START, parameters=None, grid_ranges=None):
+    def __init__(self, project, output=None, cost_bps=5.0, initial_capital=100_000.0, *, end_exclusive=HOLDOUT_START, parameters=None, grid_ranges=None, idle_interest=False):
         import threading
         self.end_exclusive = pd.Timestamp(end_exclusive)
         if not COMMON_START < self.end_exclusive <= DATA_END_EXCLUSIVE:
             raise ValueError("Evaluation end outside available data")
         if parameters is not None and grid_ranges is not None:
             raise ValueError("Use either fixed parameters or grid ranges")
+        self.idle_interest = idle_interest
         self.parameters = parameters
         self.grid = parameter_grid(grid_ranges)
         self.grid_ranges = grid_ranges
@@ -445,7 +460,7 @@ class GridSearch:
         self.versions = {name: version(name) for name in
                          ['numpy', 'pandas', 'statsmodels', 'pandas_market_calendars']}
         digest.update(json.dumps(self.versions, sort_keys=True).encode())
-        digest.update(f'{cost_bps}:{initial_capital}:{self.end_exclusive}:{self.parameters}'.encode())
+        digest.update(f'{cost_bps}:{initial_capital}:{self.end_exclusive}:{self.parameters}:{idle_interest}'.encode())
         if grid_ranges is not None:
             digest.update(json.dumps(self.grid).encode())
         paths = [self.mapping_file, *sorted(self.filtered.glob('*.csv')),
@@ -472,12 +487,12 @@ class GridSearch:
             'data_start': DATA_START, 'common_trading_start': COMMON_START,
             'end_exclusive': self.end_exclusive, 'original_holdout_start': HOLDOUT_START,
             'cost_bps_per_leg': self.cost_bps, 'initial_capital': self.initial_capital,
-            'versions': self.versions, 'formation_correlation': 'daily log returns; strict >',
+            'idle_interest': idle_interest, 'versions': self.versions, 'formation_correlation': 'daily log returns; strict >',
             'eg_rule': 'statistic below returned 1% or 5% EG critical value',
             'direction_choice': 'lowest EG p-value among passing directions',
             'final_window': 'shorten to common evaluation end; liquidate at final close',
             'execution': ('next close; frozen models; one post-stop re-entry per window'
-                          if grid_ranges is not None else
+                          if grid_ranges and "reentry_method" in grid_ranges else
                           'next close; frozen models; stop blacklists pair until next window'),
         })
 
@@ -612,11 +627,14 @@ class GridSearch:
                     union = pd.concat(selections).drop_duplicates(['A', 'B'])
                     tickers = sorted(set(union['A']) | set(union['B']))
                     trading = self.trading_prices(tickers, dates)
+                    cash_returns = (treasury_daily_returns(dates, self.treasury_yields).to_numpy()
+                                    if self.idle_interest else None)
                     unit_results = {}
                     for _, pair in union.iterrows():
                         unit_results[pair['A'], pair['B']] = backtest_pair(
                             pair, trading, cached['formation_last'], 1.0, self.cost_bps,
-                            entry_z=entry, exit_z=exit_, stop_z=stop, reentry_method=method)
+                            entry_z=entry, exit_z=exit_, stop_z=stop, reentry_method=method,
+                            cash_returns=cash_returns)
                     for state, selected in zip(states, selections):
                         capital = state['capital']
                         allocation = capital / len(selected) if len(selected) else 0
@@ -635,7 +653,7 @@ class GridSearch:
                         trades = (pd.concat(trades_parts, ignore_index=True) if trades_parts
                                   else pd.DataFrame(columns=['Window', *TRADE_COLUMNS, *EXTRA_TRADE_COLUMNS,
                                                              *(REENTRY_COLUMNS if method else [])]))
-                        portfolio = combine_accounts(accounts, dates, capital)
+                        portfolio = combine_accounts(accounts, dates, capital, cash_returns)
                         metrics = performance_metrics(portfolio, trades, capital, self.treasury_yields)
                         state['windows'].append(window | metrics | {'Selected Pairs': len(selected),
                             'Initial Capital': capital, 'Final Capital': portfolio['Equity'].iloc[-1],
@@ -665,7 +683,8 @@ class GridSearch:
                                    daily['Equity'], rtol=1e-9)
         np.testing.assert_allclose(daily['Costs ($)'].sum(), trades['Costs ($)'].sum(), atol=1e-6)
         np.testing.assert_allclose(daily['Equity'].iloc[-1] - self.initial_capital,
-                                   trades['Net P/L ($)'].sum(), atol=1e-6)
+                                   trades['Net P/L ($)'].sum() + daily.get('Interest ($)', pd.Series(dtype=float)).sum(),
+                                   atol=1e-6)
         windows = pd.DataFrame(state['windows'])
         summary = state['p'] | performance_metrics(daily, trades, self.initial_capital, self.treasury_yields) | {
             'Status': 'complete', 'Windows': len(windows), 'Trading Sessions': len(daily),
@@ -676,6 +695,9 @@ class GridSearch:
             'Stop Exit Rate': trades['Exit Reason'].eq('Stop loss').mean() if len(trades) else np.nan,
             'Profitable Windows': windows['Cumulative Return'].gt(0).mean(),
             'Batch Runtime Seconds': elapsed, 'Output Folder': str(state['folder'])}
+        if self.idle_interest:
+            summary['Interest ($)'] = daily['Interest ($)'].sum()
+            summary['Capital Utilization'] = daily['Capital Utilization'].mean()
         if 'reentry_method' in state['p']:
             summary['Re-entry Trades'] = int(trades['Is Re-entry'].eq(True).sum())
             summary['Re-entry Stop Exits'] = int(trades['Exit Reason'].eq('Re-entry stop').sum())
@@ -751,6 +773,8 @@ def scale_result(result, capital):
     for column in ['Equity', 'Before Trade Equity', 'Costs ($)', 'Traded Value ($)',
                    'Units A', 'Units B', 'Gross Equity']:
         daily[column] *= capital
+    if 'Interest ($)' in daily:
+        daily['Interest ($)'] *= capital
     for column in ['Entry Equity ($)', 'Entry Cost ($)', 'Net P/L ($)', 'Costs ($)']:
         trades[column] = pd.to_numeric(trades[column]) * capital
     return daily, trades

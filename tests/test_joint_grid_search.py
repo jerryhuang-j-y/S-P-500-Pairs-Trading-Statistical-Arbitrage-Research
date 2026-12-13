@@ -23,6 +23,45 @@ class GridTests(unittest.TestCase):
         seed = pd.Series({'A': 100., 'B': 100.}, name=dates[0] - pd.Timedelta(days=1))
         return dates, prices, pair, seed
 
+    def test_baseline_grid(self):
+        from baseline import load_baseline
+        config = load_baseline(Path(__file__).resolve().parents[1])
+        params = grid.parameter_grid(config['grid'])
+        self.assertIn(config['parameters'], params)
+        self.assertEqual(len(params), 1560)
+        self.assertTrue(all(p['entry_z'] < p['stop_z'] for p in params))
+        self.assertTrue(all('reentry_method' not in p for p in params))
+
+    def test_second_baseline_changes_only_entry(self):
+        from baseline import load_baseline
+        root = Path(__file__).resolve().parents[1]
+        first = load_baseline(root)
+        second = load_baseline(root, variant=2)
+        self.assertEqual(first['parameters']['entry_z'], 3.)
+        self.assertEqual(second['parameters']['entry_z'], 1.5)
+        first['parameters']['entry_z'] = 1.5
+        self.assertEqual(first, second)
+        self.assertIn(second['parameters'], grid.parameter_grid(second['grid']))
+
+    def test_idle_cash_accrual(self):
+        dates, prices, pair, seed = self.fixture()
+        rates = np.full(len(dates), .001)
+        prices['A'] = 100 * np.exp(.01 * np.array([4.2, 3.1, 3.1, .1, 0, -3.2,
+                                                   -3.2, -4.3, -3.1, 0, 3.3, 0]))
+        daily, trades = grid.backtest_pair(pair, prices, seed, 1000., 3., entry_z=3.,
+                                           exit_z=.5, stop_z=4., cash_returns=rates)
+        self.assertEqual(list(trades['Entry Date']), [dates[2], dates[6]])
+        self.assertEqual(list(trades['Exit Date']), [dates[4], dates[8]])
+        self.assertTrue(daily['Blacklisted'].iloc[-1])
+        eligible = daily['Position'].shift(fill_value=0).eq(0)
+        np.testing.assert_allclose(daily['Interest ($)'],
+                                   daily['Equity'].shift(fill_value=1000.) * rates * eligible)
+        self.assertAlmostEqual(daily['Equity'].iloc[-1] - 1000.,
+                               trades['Net P/L ($)'].sum() + daily['Interest ($)'].sum())
+        empty = grid.combine_accounts([], dates, 1000., rates)
+        self.assertAlmostEqual(empty['Equity'].iloc[-1], 1000. * 1.001 ** len(dates))
+        self.assertAlmostEqual(empty['Interest ($)'].sum(), empty['Equity'].iloc[-1] - 1000.)
+
     def test_grid(self):
         params = grid.parameter_grid()
         self.assertEqual(len(params), 1248)
@@ -100,6 +139,7 @@ class GridTests(unittest.TestCase):
             search = grid.GridSearch.__new__(grid.GridSearch)
             search.grid = grid.parameter_grid()
             search.grid_ranges = None
+            search.idle_interest = False
             search.folder = Path(tmp)
             search.prices = prices
             search.treasury_yields = pd.Series(5., index=pd.date_range('2019-12-20', dates[-1]))

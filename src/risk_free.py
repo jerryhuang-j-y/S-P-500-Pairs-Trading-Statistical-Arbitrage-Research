@@ -34,8 +34,8 @@ def load_treasury_yields(cache_path=DEFAULT_CACHE):
     return yields
 
 
-def annualized_treasury_return(dates, yields=None, trading_days=252):
-    """Compound lagged historical yields and annualize over these sessions.
+def treasury_daily_returns(dates, yields=None, trading_days=252):
+    """Return daily accruals from lagged historical yields.
 
     Use only observations strictly before each session (no lookahead). Carry
     rates across weekends/holidays for at most seven calendar days. A constant
@@ -51,5 +51,9 @@ def annualized_treasury_return(dates, yields=None, trading_days=252):
                              tolerance=pd.Timedelta(days=7)).to_numpy(dtype=float) / 100
     if not np.isfinite(aligned).all() or (aligned <= -1).any():
         raise ValueError("Missing or invalid historical DGS3MO coverage for backtest dates; refresh the Treasury CSV")
-    daily_log_returns = np.log1p(aligned) / trading_days
-    return float(np.expm1(daily_log_returns.sum() * trading_days / len(dates)))
+    return pd.Series(np.expm1(np.log1p(aligned) / trading_days), index=dates)
+
+
+def annualized_treasury_return(dates, yields=None, trading_days=252):
+    daily = treasury_daily_returns(dates, yields, trading_days)
+    return float(np.expm1(np.log1p(daily).mean() * trading_days))
