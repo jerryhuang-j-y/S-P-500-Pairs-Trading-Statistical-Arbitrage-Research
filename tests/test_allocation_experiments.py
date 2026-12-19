@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from allocation_experiments import METHODS, allocation_weights, estimate_pair_features, simulate_allocation
+from allocation_experiments import INDUSTRY_BUDGETS, REPEATED_STOCKS, METHODS, allocation_weights, estimate_pair_features, simulate_allocation
 
 
 class AllocationExperimentTests(unittest.TestCase):
@@ -21,6 +21,25 @@ class AllocationExperimentTests(unittest.TestCase):
         self.assertEqual(len(allocation_weights(f.iloc[:0], METHODS[0])), 0)
         many = pd.concat([f]*4, ignore_index=True)
         np.testing.assert_allclose(allocation_weights(many, METHODS[1]), [1/12]*12)
+
+    def test_discount_repeated_stocks(self):
+        pairs = pd.DataFrame({'A': list('ACAEF'), 'B': list('BADCG')}, index=[2, 4, 6, 8, 10])
+        # A occurs three times on both sides combined, C twice. F and G are unique.
+        weights = allocation_weights(pairs, REPEATED_STOCKS)
+        self.assertTrue(weights.index.equals(pairs.index))
+        np.testing.assert_allclose(weights, np.array([2, 2, 2, 3, 6]) / 15)
+        np.testing.assert_allclose(allocation_weights(pairs.iloc[:3], REPEATED_STOCKS), [1/3]*3)
+        self.assertTrue(allocation_weights(pairs.iloc[:0], REPEATED_STOCKS).empty)
+
+    def test_equal_industry_budgets(self):
+        pairs = pd.DataFrame({'Industry Group': ['Utilities', 'Banks', 'Utilities']}, index=[3, 5, 9])
+        weights = allocation_weights(pairs, INDUSTRY_BUDGETS)
+        self.assertTrue(weights.index.equals(pairs.index))
+        np.testing.assert_allclose(weights, [.25, .5, .25])
+        self.assertTrue(allocation_weights(pairs.iloc[:0], INDUSTRY_BUDGETS).empty)
+        pairs.loc[5, 'Industry Group'] = None
+        with self.assertRaises(ValueError):
+            allocation_weights(pairs, INDUSTRY_BUDGETS)
 
     def test_half_life_and_return_volatility(self):
         x = np.arange(60.)

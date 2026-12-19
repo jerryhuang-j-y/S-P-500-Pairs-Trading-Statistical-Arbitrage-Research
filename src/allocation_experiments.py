@@ -7,10 +7,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pandas_market_calendars as mcal
+from risk_free import treasury_daily_returns
 from joint_grid_search import read_training_series, performance_metrics
 
 KEYS = ['Window', 'A', 'B']
 METHODS = ['Original equal allocation', '10% capital cap', 'Inverse volatility', 'Half-life <= 20 sessions']
+INDUSTRY_BUDGETS = 'Equal industry budgets'
+REPEATED_STOCKS = 'Discount repeated stocks'
 MONEY_DAILY = ['Equity', 'Before Trade Equity', 'Costs ($)', 'Traded Value ($)',
                'Units A', 'Units B', 'Gross Equity']
 MONEY_TRADES = ['Entry Equity ($)', 'Entry Cost ($)', 'Net P/L ($)', 'Costs ($)', 'Units A', 'Units B']
@@ -90,6 +93,16 @@ def allocation_weights(features, method, cap=.10, max_half_life=20.):
         keep = np.isfinite(hl) & hl.gt(0) & hl.le(max_half_life)
         if keep.any():
             weights.loc[keep] = 1 / int(keep.sum())
+    elif method == REPEATED_STOCKS:
+        counts = pd.concat([features.A, features.B]).value_counts()
+        raw = 1 / np.maximum(features.A.map(counts), features.B.map(counts))
+        weights = raw / raw.sum()
+    elif method == INDUSTRY_BUDGETS:
+        industry = features['Industry Group']
+        if industry.isna().any() or industry.str.strip().eq('').any():
+            raise ValueError('Every selected pair needs an industry group')
+        counts = industry.groupby(industry).transform('size')
+        weights = 1 / (industry.nunique() * counts)
     else:
         raise ValueError(f'Unknown experiment: {method}')
     if (weights < 0).any() or weights.sum() > 1 + 1e-10:
@@ -102,11 +115,17 @@ def simulate_allocation(portfolio, pair_daily, trades, selected, windows, featur
     """Reweight saved pair paths and propagate revised wealth between windows.
 
     This is exact for proportional/zero costs and capital-independent signals.
-    Residual cash earns zero, consistent with the original backtest engine.
+    Accounts retain saved interest. Unassigned cash follows the same Treasury convention.
     """
     paths = {key: g.set_index('Date').sort_index() for key, g in pair_daily.groupby(KEYS)}
     w = windows.set_index('Window')
-    all_features = selected[KEYS].merge(features, on=KEYS, how='left', validate='one_to_one')
+    columns = KEYS + (['Industry Group'] if method in (INDUSTRY_BUDGETS, REPEATED_STOCKS) else [])
+    all_features = selected[columns].merge(features, on=KEYS, how='left', validate='one_to_one')
+    amounts = ['Equity', 'Before Trade Equity', 'Costs ($)', 'Traded Value ($)']
+    earns_interest = 'Interest ($)' in portfolio
+    if earns_interest:
+        amounts.append('Interest ($)')
+        rates = treasury_daily_returns(portfolio.index, treasury_yields)
     capital = float(initial_capital)
     daily_parts, trade_parts, allocation_rows, window_rows = [], [], [], []
     for window_id, baseline in portfolio.groupby('Window', sort=False):
@@ -119,14 +138,18 @@ def simulate_allocation(portfolio, pair_daily, trades, selected, windows, featur
         original_allocation = float(w.loc[window_id, 'Initial Capital']) / count if count else 0.
         cash_weight = max(0., 1-float(weights.sum()))
         cash = capital * cash_weight
-        aggregate = pd.DataFrame(0., index=dates, columns=[
-            'Equity', 'Before Trade Equity', 'Costs ($)', 'Traded Value ($)', 'Active Pairs', 'Blacklisted Pairs'])
-        aggregate[['Equity', 'Before Trade Equity']] = cash
+        aggregate = pd.DataFrame(0., index=dates, columns=amounts + ['Active Pairs', 'Blacklisted Pairs'])
+        if earns_interest and cash:
+            balance = cash * (1 + rates.loc[dates]).cumprod()
+            aggregate['Equity'] = aggregate['Before Trade Equity'] = balance
+            aggregate['Interest ($)'] = balance - balance.shift(fill_value=cash)
+        else:
+            aggregate[['Equity', 'Before Trade Equity']] = cash
         window_trades = []
         for idx, pair in f.iterrows():
             weight = float(weights.loc[idx])
             budget = capital * weight
-            allocation_rows.append({k: pair[k] for k in KEYS} | {
+            allocation_rows.append({k: pair[k] for k in columns} | {
                 'Method': method, 'Weight': weight, 'Initial pair capital ($)': budget,
                 'Half-life sessions': pair['Half-life sessions'],
                 'Formation annualized hedge volatility': pair['Formation annualized hedge volatility']})
@@ -137,7 +160,7 @@ def simulate_allocation(portfolio, pair_daily, trades, selected, windows, featur
             if not account.index.equals(dates):
                 raise ValueError('Pair and portfolio trading calendars differ')
             scale = budget / original_allocation
-            for col in ['Equity', 'Before Trade Equity', 'Costs ($)', 'Traded Value ($)']:
+            for col in amounts:
                 aggregate[col] += account[col] * scale
             aggregate['Active Pairs'] += account.Position.ne(0).astype(int)
             aggregate['Blacklisted Pairs'] += account.Blacklisted.astype(int)
@@ -153,7 +176,8 @@ def simulate_allocation(portfolio, pair_daily, trades, selected, windows, featur
         aggregate['Window'] = window_id
         if not aggregate.Equity.gt(0).all():
             raise ValueError('Portfolio capital exhausted')
-        np.testing.assert_allclose(aggregate.Equity.iloc[-1]-capital, ledger['Net P/L ($)'].sum(), atol=1e-6)
+        interest = aggregate['Interest ($)'].sum() if earns_interest else 0.
+        np.testing.assert_allclose(aggregate.Equity.iloc[-1]-capital, ledger['Net P/L ($)'].sum() + interest, atol=1e-6)
         window_rows.append({'Window': window_id, 'Method': method, 'Initial Capital': capital,
             'Final Capital': aggregate.Equity.iloc[-1], 'Return': aggregate.Equity.iloc[-1]/capital-1,
             'Original selected pairs': count, 'Funded pairs': int(weights.gt(0).sum()),
@@ -167,7 +191,8 @@ def simulate_allocation(portfolio, pair_daily, trades, selected, windows, featur
     result['Gross Equity'] = result.Equity + result['Costs ($)'].cumsum()
     ledger = pd.concat(trade_parts, ignore_index=True)
     np.testing.assert_allclose(initial_capital*(1+result['Net Return']).cumprod(), result.Equity, atol=1e-6)
-    np.testing.assert_allclose(result.Equity.iloc[-1]-initial_capital, ledger['Net P/L ($)'].sum(), atol=1e-6)
+    total_interest = result['Interest ($)'].sum() if earns_interest else 0.
+    np.testing.assert_allclose(result.Equity.iloc[-1]-initial_capital, ledger['Net P/L ($)'].sum() + total_interest, atol=1e-6)
     metrics = performance_metrics(result, ledger, initial_capital, treasury_yields)
     metrics.update({'Final equity ($)': result.Equity.iloc[-1],
                     'Net profit ($)': result.Equity.iloc[-1]-initial_capital})
