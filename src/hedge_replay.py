@@ -82,3 +82,24 @@ def replay_book(selected, daily, trades, prices, rates, initial, fee, *, sizing)
     np.testing.assert_allclose(result.Equity.iloc[-1]-initial,
                                ledger['Net P/L ($)'].sum()+result['Interest ($)'].sum(), atol=1e-6)
     return result, ledger
+
+
+def exposures(path, rates, spy):
+    r = path['Net Return']-rates
+    m = spy-rates
+    return {'Mean absolute net dollars / equity': (path['Net dollars']/path.Equity).abs().mean(),
+            'SPY beta': r[m.notna()].cov(m)/m.var(),
+            'SPY correlation': r.corr(m)}
+
+
+def opening(path, initial):
+    return path.Equity.shift(fill_value=initial).groupby(path.Window).first()
+
+
+def restore_extreme(row):
+    # Keep the original hedge when one leg already receives at least 75% of gross dollars.
+    return row.Beta if abs(1-row.Beta)/(1+row.Beta) >= .5 else 1.
+
+
+def restore_reg(row):
+    return row.Beta if {row.A,row.B} == {'REG','FRT'} else 1.

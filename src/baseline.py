@@ -1,12 +1,12 @@
-"""Section 02 fixed reference and optional seven-parameter searches."""
+"""Section 02 fixed reference and full-period rolling grid search."""
 from pathlib import Path
 
 import yaml
 
-from joint_grid_search import GridSearch, HOLDOUT_START, parameter_id
+from joint_grid_search import GridSearch, parameter_id
 
 
-def load_baseline(project, *, variant=1):
+def load_baseline(project, *, variant=2):
     config = yaml.safe_load((Path(project) / 'configs/baseline.yaml').read_text())
     if variant not in (1, 2):
         raise ValueError('Choose baseline 1 or 2')
@@ -15,22 +15,22 @@ def load_baseline(project, *, variant=1):
     return config
 
 
-def baseline_engine(project, *, grid=False, training=False, variant=1):
+def baseline_engine(project, *, grid=False, variant=2):
     config = load_baseline(project, variant=variant)
     settings = config['backtest']
     name = 'baseline' if variant == 1 else 'baseline_2'
     if grid:
-        name += '_training_grid' if training else '_full_grid'
+        name = 'baseline_full_grid'
     return GridSearch(
         project, output=Path(project) / 'outputs' / name,
         cost_bps=settings['cost_bps_per_leg'], initial_capital=settings['initial_capital'],
         idle_interest=settings['idle_interest'],
-        end_exclusive=HOLDOUT_START if training else settings['end_exclusive'],
+        end_exclusive=settings['end_exclusive'],
         parameters=None if grid else config['parameters'],
         grid_ranges=config['grid'] if grid else None)
 
 
-def run_baseline(project, *, variant=1):
+def run_baseline(project, *, variant=2):
     engine = baseline_engine(project, variant=variant)
     p = engine.parameters
     if not engine.complete(p):

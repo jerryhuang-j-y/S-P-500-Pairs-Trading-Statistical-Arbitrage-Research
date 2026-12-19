@@ -48,7 +48,7 @@ pairs_trading_project/
 ├── notebooks/
 │   ├── README.md (reading order and former notebook numbers)
 │   ├── 01_* to 08_* (research notebooks grouped by section)
-│   └── archive/ (original training studies and historical order-netting experiment)
+│   └── archive/ (earlier studies and historical order-netting experiment)
 ├── data/
 │   ├── historical/
 │   ├── Filter_historical/
@@ -60,13 +60,14 @@ pairs_trading_project/
 │   ├── stock_time_series/
 │   ├── validation_trial/
 │   ├── validation_all_pairs/
-│   └── rolling_training/
+│   ├── baseline_full_grid/
+│   └── baseline_2/
 └── reports/
     ├── coverage_readme.md
     └── split_analysis_readme.md
 ```
 
-`data/historical` contains downloaded prices; `data/Filter_historical` contains membership-filtered histories. Quality reports and classification source logs record checks and researched additions. `outputs` contains generated artifacts. `validation_trial` and `validation_all_pairs` are earlier experiments; `rolling_training` contains the newer rolling runs and their parameter manifests. Final results are not yet established.
+`data/historical` contains downloaded prices; `data/Filter_historical` contains membership-filtered histories. Quality reports and classification source logs record checks and researched additions. `outputs` contains generated artifacts. Section 02 stores rolling grid results in `outputs/baseline_full_grid/` and fixed portfolio results in `outputs/baseline_2/`.
 
 ## Setup and reproduction
 
@@ -97,11 +98,11 @@ After activating the environment, install the additional calendar dependency wit
 For the complete sequence and links to every study, see the [notebook reading order](notebooks/README.md).
 
 1. Prepare prices, coverage checks and GICS classifications in section 01. The worked example uses the local membership-filtered and raw price histories.
-2. Follow the [worked example](notebooks/02_1_engle_granger_walkthrough.ipynb). The [training grid](notebooks/02_2_training_grid_search.ipynb) and [full-period grid](notebooks/02_4_optional_full_period_grid.ipynb) each preview 1,560 feasible settings. Both searches are disabled by default.
-3. Run [Baseline 1](notebooks/02_3_baseline_model.ipynb) or [Baseline 2](notebooks/02_5_baseline_2.ipynb). The [shared configuration](configs/baseline.yaml) changes only the entry threshold from 3σ to 1.5σ. Each notebook ends with a comparison of both fixed runs. Results live under `outputs/baseline/` and `outputs/baseline_2/` respectively.
-4. Sections 03 onward retain their historical inputs. The original result pointer under `outputs/best_sharpe_zero_cost/` and the historical runner `scripts/run_selected_backtest.py` remain separate from section 02.
+2. Follow the [worked example](notebooks/02_1_engle_granger_walkthrough.ipynb). The [full-period rolling grid](notebooks/02_2_full_period_grid_search.ipynb) previews 1,560 feasible combinations. Set `RUN_GRID = True` to run or resume the search.
+3. Run [Baseline 2](notebooks/02_3_baseline_2.ipynb), the fixed reference for future experiments. The [configuration](configs/baseline.yaml) applies a 1.5σ entry threshold. Results live under `outputs/baseline_2/`. The grid does not change these settings.
+4. Use the [Section 06 guide](notebooks/README.md#06-strategy-experiments) for one-question studies, each with an experiment followed by an investigation. Historical comparisons identify their source portfolios. The original result pointer under `outputs/best_sharpe_zero_cost/` and the historical runner `scripts/run_selected_backtest.py` remain separate from section 02.
 
-The rolling evaluation covers **2016-07-01 through 2026-08-24**. The original training period ended on **2023-08-24**. Later experiments informed the fixed reference, so both periods are retrospective.
+The rolling evaluation covers **2016-07-01 through 2026-08-24** as one continuous period.
 
 ## Data sources and universe
 
@@ -120,7 +121,7 @@ The universe includes companies that appeared in historical S&P 500 membership d
 - **Coverage interval:** 2015-01-01 through 2026-08-24, inclusive.
 - **Frequency and calendar:** Daily observations; coverage uses the NYSE session calendar. CSV dates are stored as calendar dates.
 - **Price field:** Coverage checks use nonmissing `Close`; charts and strategy calculations use `Adj Close` to account for price adjustments.
-- **Universe counts:** 737 requested, 616 saved, and 616 mapped to sector and industry group. Eligibility varies by notebook and training window.
+- **Universe counts:** 737 requested, 616 saved, and 616 mapped to sector and industry group. Eligibility varies by notebook and formation window.
 
 ### Data schema
 
@@ -163,7 +164,7 @@ If the missing 121 memberships' data is not corrected, it introduces the followi
 
 - Pairs-trading risk: excluding failures and acquisitions can remove episodes where previously related stocks diverged sharply. That can make relationships appear more stable and risk smaller.
 
-- Distorted pair selection: missing earlier histories can prevent otherwise eligible companies from entering your training sample.
+- Distorted pair selection: missing earlier histories can prevent otherwise eligible companies from entering your formation sample.
 
 Overall, the dataset is stored at data/historical.
 
@@ -329,17 +330,17 @@ Source: [price-chart notebook](notebooks/01_5_price_time_series.ipynb).
 
 ## Research design and pair selection
 
-Source: [Fixed-parameter rolling backtest](notebooks/02_3_baseline_model.ipynb).
+Source: [Fixed-parameter rolling backtest](notebooks/02_3_baseline_2.ipynb).
 
-Section 02 uses 3 bp per dollar traded on each leg and credits lagged Treasury interest to flat accounts. The fixed reference uses 18-month formation, 6-month trading, return correlation above 0.8, EG significance 0.01, and entry/exit/stop z-scores 3/0.5/4.0. Both regression directions are tested; the passing direction with the lowest EG p-value is retained. Models stay frozen during each trading window, signals fill at the next close, and a stop blacklists the pair until the next window. Capital is allocated equally among selected pairs.
+Section 02 uses 3 bp per dollar traded on each leg and credits lagged Treasury interest to flat accounts. The fixed reference uses 18-month formation, 6-month trading, return correlation above 0.8, EG significance 0.01, and entry/exit/stop z-scores 1.5/0.5/4.0. Both regression directions are tested; the passing direction with the lowest EG p-value is retained. Models stay frozen during each trading window, signals fill at the next close, and a stop blacklists the pair until the next window. Capital is allocated equally among selected pairs.
 
 ### Evaluation period
 
-The baseline runs through 2026-08-24 without a new search. Formation uses preceding observations only. The initial formation history starts in 2015, and trading begins at the original common evaluation start of 2016-07-01. No final three-year holdout remains.
+The baseline runs through 2026-08-24 without a new search. Formation uses preceding observations only. The initial formation history starts in 2015, and trading begins at the original common evaluation start of 2016-07-01.
 
 ## Rolling window
 
-Contiguous six-month trading windows cover every evaluation session once. Each window uses its preceding 18 months for selection and estimation. The final window is shortened at the available data end and positions are liquidated at its final close. The former 2023 holdout boundary no longer forces liquidation.
+Contiguous six-month trading windows cover every evaluation session once. Each window uses its preceding 18 months for selection and estimation. The final window is shortened at the available data end and positions are liquidated at its final close.
 
 The following research notes retain discussion of earlier defaults and proposed experiments; the YAML configuration and active execution order above define the current run.
 
@@ -353,7 +354,7 @@ We use Pearson correlation as the second screening as
 
 ## continue here
       - Retain correlations strictly greater than 0.8.
-      - Use training-window eligibility only. My proposed default is complete, positive prices throughout that 12-month window, with no filling of missing prices.
+      - Use formation-window eligibility only. My proposed default is complete, positive prices throughout that 12-month window, with no filling of missing prices.
       - Calculate returns before matching observations, so missing dates cannot silently turn daily returns into multi-day returns.
 
   
@@ -367,13 +368,13 @@ We use Pearson correlation as the second screening as
 log(P_A,t) = alpha + beta × log(P_B,t) + spread_t
 ```
 
-[TODO: Document training-only OLS fitting, positive-price requirements, and excluded observations. Describe ADF with a constant, AIC lag selection, and the current p-value threshold below 0.01.]
+[TODO: Document formation-only OLS fitting, positive-price requirements, and excluded observations. Describe ADF with a constant, AIC lag selection, and the current p-value threshold below 0.01.]
 
 **Statistical interpretation:** The current procedure uses ordinary ADF p-values on fitted residuals. They are not calibrated Engle–Granger cointegration p-values and are not adjusted for multiple pair tests. Explain how this limits your conclusions.
 
 | Selection stage | Count retained | Exclusion rule / notes |
 | --- | --- | --- |
-| Stocks with usable training prices | [TODO] | [TODO] |
+| Stocks with usable formation prices | [TODO] | [TODO] |
 | Stocks with required classification | [TODO] | [TODO] |
 | Within-sub-industry pairs | [TODO] | [TODO] |
 | Correlation-screened pairs | [TODO] | [TODO] |
@@ -384,11 +385,11 @@ log(P_A,t) = alpha + beta × log(P_B,t) + spread_t
 
 ### Signal and execution rules
 
-[TODO: Define the spread z-score and identify the training estimates used to standardize it. Explain long and short spread positions in terms of both legs.]
+[TODO: Define the spread z-score and identify the formation estimates used to standardize it. Explain long and short spread positions in terms of both legs.]
 
 | Parameter / behavior | Current validation implementation | Rationale / final setting |
 | --- | --- | --- |
-| Estimation | Training alpha, beta, spread mean and sample standard deviation stay fixed | [TODO] |
+| Estimation | Formation alpha, beta, spread mean and sample standard deviation stay fixed | [TODO] |
 | Long entry | `-3 < z <= -1.5` | [TODO] |
 | Short entry | `1.5 <= z < 3` | [TODO] |
 | Normal exit | Return inside 0.5 standard deviations, including crossing the mean | [TODO] |
@@ -413,7 +414,7 @@ We are going to test the following hypothesis in order to see which step failed:
 
 - The z-score entry/exit thresholds capture the reversion (not too late, not too early).
 
-- The spread's mean and variance are stable between training and trading.
+- The spread's mean and variance are stable between formation and trading.
 
 - You're not trading too many pairs (multiple testing → false positives).
 
@@ -421,7 +422,7 @@ We are going to test the following hypothesis in order to see which step failed:
 
 ## Parameter grid search
 
-Planned: compare a small grid of formation lengths, trading windows, correlation thresholds, and entry/exit/stop levels using rolling evaluation within the training data. Record each configuration and compare net returns, Sharpe ratio, drawdown, and trade counts. The selected settings are now frozen in YAML and evaluated over the extended period.
+The grid compares rolling backtests over the full evaluation period. Each portfolio pays 3 bp per leg at each fill and earns lagged three-month Treasury interest on idle cash. Rank by annualized net return less annualized compounded Treasury return, divided by annualized volatility. These retrospective rankings leave the fixed Baseline 2 parameters unchanged.
 
 
 | Parameter | Choices supported by the sources | Interpretation for your project |
@@ -455,18 +456,18 @@ The following examples show why a single universal seven-parameter set would be 
 Sources: [QuantConnect](<https://www.quantconnect.com/research/15347/intraday-dynamic-pairs-trading-using-correlation-and-cointegration-approach/>), [pangshengwei implementation](<https://github.com/pangshengwei/pair-trading>), [Kiril2206 implementation](<https://github.com/Kiril2206/pairs-trading-framework>). Repository defaults document what those authors chose; they do not establish profitability.
 
 
-Your grid contains **1,248 feasible parameter combinations**:
+Your grid contains **1,560 feasible parameter combinations**:
 
 - **13** formation/trading combinations satisfying `trading_months ≤ formation_months`.
 - **4** correlation/EG combinations.
-- **24** entry/exit/stop combinations.
+- **30** entry/exit/stop combinations.
 
-All your z-score combinations satisfy `exit_z < entry_z < stop_z`.
+Keep only combinations satisfying `exit_z < entry_z < stop_z`.
 
-**I suggest keeping the complete grid, while reusing intermediate calculations.** You can test every combination without repeating the expensive pair-selection work 1,248 times.
+**I suggest keeping the complete grid, while reusing intermediate calculations.** You can test every combination without repeating the expensive pair-selection work 1,560 times.
 
 1. **Cache pair selection and spread estimates.** For each formation window, calculate correlations, Engle–Granger results, hedge ratios, and spread statistics once. Save the actual correlations and p-values, then apply your alternative thresholds to those results.
-2. **Reuse the same spread paths across the 24 trading-rule combinations.** Changing entry, exit, or stop thresholds requires another trading simulation, but does not require rerunning cointegration.
+2. **Reuse the same spread paths across the 30 trading-rule combinations.** Changing entry, exit, or stop thresholds requires another trading simulation, but does not require rerunning cointegration.
 3. **Run independent batches in parallel.** Use a bounded number of workers based on available memory. Writing thousands of files simultaneously can itself become a bottleneck.
 4. **Save each completed combination immediately and support resuming.** An interrupted search should only need to run the unfinished combinations.
 
@@ -481,7 +482,7 @@ For the exported results, I would use **one folder per combination**, with a rea
 | `portfolio_daily.csv` | Daily return, equity, exposure, and number of open positions |
 | `selected_pairs.csv` | Formation window, selected pair, correlation, EG p-value, and spread estimates |
 
-Then export a single **`grid_summary.csv`** containing one row per combination. The notebook cell should display that as a sortable table rather than print 1,248 separate reports. Useful columns are:
+Then export a single **`grid_summary.csv`** containing one row per combination. The notebook cell should display that as a sortable table rather than print 1,560 separate reports. Useful columns are:
 
 - All seven parameters.
 - Total return, annualized return, annualized volatility, Sharpe ratio, and maximum drawdown.
@@ -493,14 +494,14 @@ Include combinations with **no trades** in the summary, with undefined metrics m
 
 The main issue beyond runtime is **making comparisons fair**. Longer formation periods otherwise start trading later and face different market conditions. I would use a common evaluation start after the longest formation period, a common end date, and an explicit rule for incomplete final trading windows. Keep transaction costs and portfolio construction identical across combinations.
 
-Also, treat this as a **joint grid search**, not a test of 1,248 economically independent strategies. Pick parameters using training/validation periods and use a separate future evaluation period for any subsequent parameter decisions (historical search advice). Look for a region of reasonably good neighboring settings, rather than choosing solely by the highest Sharpe ratio.
+Compare neighboring settings to assess sensitivity. All configurations share the same evaluation dates, so rankings describe historical performance.
 
-**My recommendation:** run the full grid with caching and resumable outputs. First benchmark a few representative batches—including a 3-month formation case, which may create more windows—to estimate runtime. If it is still too slow, use a shorter development period for all 1,248 combinations, then evaluate a preselected shortlist over the full training history. That fallback would no longer test every combination over the full history, so I would prefer caching first
+The search caches formation results and resumes unfinished combinations.
 
 
 ## Industry-specific strategy
 
-Planned: compare pairs-trading performance across GICS industry groups to examine where mean reversion is most consistent. Test any industry-specific settings within the training data, then compare them with the shared baseline in a separately designed future evaluation.
+Compare each industry group with the shared baseline over the same rolling windows.
 
 ### Evaluation and saved artifacts
 
@@ -516,13 +517,13 @@ Current validation outputs are saved under `outputs/validation_all_pairs`: `summ
 | --- | --- | --- | --- | --- |
 | [TODO] | [TODO] | [TODO] | [TODO] | [TODO] |
 
-[TODO: Describe parameter selection and any repeated use of validation data. Record unsuccessful experiments as well as successful ones.]
+Record parameter choices and unsuccessful experiments alongside the results.
 
-## Final testing
+## Full-period evaluation
 
-The fixed backtest now includes the former holdout. See the [baseline evaluation](notebooks/02_3_baseline_model.ipynb) for its dates and selection history.
+See the [baseline evaluation](notebooks/02_3_baseline_2.ipynb) for continuous portfolio performance and calendar-year breakdowns.
 
-[TODO: State the final frozen strategy, exact test period, selected pairs, capital allocation, costs, and benchmark. Explain how you prevent test data from affecting selection or tuning.]
+[TODO: State the final frozen strategy, exact evaluation period, selected pairs, capital allocation, costs, and benchmark. Explain how you prevent test data from affecting selection or tuning.]
 
 [TODO: If combining pairs, document shared stock exposure, simultaneous positions, portfolio weights, capital constraints, and portfolio return accounting.]
 
@@ -606,15 +607,15 @@ Performance tables include `Annualized Excess Return`: annualized compounded str
 
 ### Notebook 05_1: sector PCA / DBSCAN / Johansen
 
-Run [`05_1_pca_dbscan_johansen_pairs.ipynb`](notebooks/05_1_pca_dbscan_johansen_pairs.ipynb), or `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_pca_dbscan_johansen.py` from the project root. Requires scikit-learn in addition to the baseline dependencies. The notebook compares against the historical 02_3 result; it does not rerun the baseline.
+Run [`05_1_pca_dbscan_johansen_pairs.ipynb`](notebooks/05_1_pca_dbscan_johansen_pairs.ipynb), or `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_pca_dbscan_johansen.py` from the project root. Requires scikit-learn in addition to the baseline dependencies. The notebook compares against the historical zero-cost result; it does not rerun the baseline.
 
 Within each GICS2 sector and formation window, standardize daily log returns (stocks are PCA features), retain at least 80% explained variance, and cluster variance-weighted stock loadings using DBSCAN. Set `min_samples = 2d` and choose `eps` automatically from a normalized chord-distance knee of the sorted neighbor-distance curve. Skip and report sectors with insufficient stocks or no usable knee. Test all within-cluster two-stock combinations using Johansen's sequential trace test at 1%, with BIC-selected 0–10 lagged differences and `det_order=0`.
 
-The new vector execution interface retains Johansen weights and supports more than two constituents; this experiment selects only two-stock baskets. The historical 02_3 dates, original trading rules, zero costs, and equal independent account allocation remain fixed. Fingerprinted artifacts, basket holdings, formation diagnostics, representative k-distance plots, and baseline comparisons go to `outputs/pca_dbscan_johansen_zero_cost/`. Both sector grouping and the selection method change relative to the stored GICS4 baseline. This remains retrospective full-period research.
+The new vector execution interface retains Johansen weights and supports more than two constituents; this experiment selects only two-stock baskets. The historical zero-cost dates, original trading rules, zero costs, and equal independent account allocation remain fixed. Fingerprinted artifacts, basket holdings, formation diagnostics, representative k-distance plots, and baseline comparisons go to `outputs/pca_dbscan_johansen_zero_cost/`. Both sector grouping and the selection method change relative to the stored GICS4 baseline. This remains retrospective full-period research.
 
 ### Notebook 05_2: three-stock Johansen baskets
 
-[`05_2_three_stock_baskets.ipynb`](notebooks/05_2_three_stock_baskets.ipynb) changes only basket size relative to notebook 05_1, reusing its exact stored formation-only clusters after validating the data/settings fingerprint. It tests every unique within-cluster triple, accepts Johansen rank exactly one at 1%, and retains three nonzero mixed-sign coefficients normalized to unit gross weight. Original notebook 02_3 execution thresholds, windows, full period, equal independent account allocation, and zero costs are preserved. The stored baseline and two-stock clustering runs provide the comparisons.
+[`05_2_three_stock_baskets.ipynb`](notebooks/05_2_three_stock_baskets.ipynb) changes only basket size relative to notebook 05_1, reusing its exact stored formation-only clusters after validating the data/settings fingerprint. It tests every unique within-cluster triple, accepts Johansen rank exactly one at 1%, and retains three nonzero mixed-sign coefficients normalized to unit gross weight. Original zero-cost execution thresholds, windows, full period, equal independent account allocation, and zero costs are preserved. The stored baseline and two-stock clustering runs provide the comparisons.
 
 Run `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 venv/bin/python scripts/run_basket3_johansen.py --screen-only --workers 8`, then execute the notebook for tables, plots, coverage reports, and streaming accounting checks. The strict full backtest stopped on missing selected-stock prices; the agreed workflow completes all screening and reports full-period performance as unavailable. It does not fill prices, drop affected baskets, or add a delisting rule. Omit `--screen-only` to attempt the strict full backtest and resume completed windows. Exhaustive triples use a numerically checked QR calculation of the same BIC lag scores and batched execution tested against the scalar vector engine. Near-singular designs and nearly tied BIC scores fall back to statsmodels. Completed windows resume automatically.
 

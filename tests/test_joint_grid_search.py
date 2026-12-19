@@ -32,11 +32,25 @@ class GridTests(unittest.TestCase):
         self.assertTrue(all(p['entry_z'] < p['stop_z'] for p in params))
         self.assertTrue(all('reentry_method' not in p for p in params))
 
+    def test_section_02_uses_full_period_and_same_accounting(self):
+        from baseline import baseline_engine
+        root = Path(__file__).resolve().parents[1]
+        with patch('baseline.GridSearch') as engine:
+            for is_grid in (False, True):
+                baseline_engine(root, grid=is_grid)
+                options = engine.call_args.kwargs
+                self.assertEqual(pd.Timestamp(options['end_exclusive']), grid.DATA_END_EXCLUSIVE)
+                self.assertTrue(options['idle_interest'])
+                self.assertEqual(options['cost_bps'], 3.)
+                self.assertEqual(options['output'].name,
+                                 'baseline_full_grid' if is_grid else 'baseline_2')
+
     def test_second_baseline_changes_only_entry(self):
         from baseline import load_baseline
         root = Path(__file__).resolve().parents[1]
-        first = load_baseline(root)
+        first = load_baseline(root, variant=1)
         second = load_baseline(root, variant=2)
+        self.assertEqual(load_baseline(root), second)
         self.assertEqual(first['parameters']['entry_z'], 3.)
         self.assertEqual(second['parameters']['entry_z'], 1.5)
         first['parameters']['entry_z'] = 1.5
