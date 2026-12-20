@@ -69,6 +69,9 @@ def ranked_grid():
 
 
 def book_path(name):
+    if name == "Baseline 2":
+        from baseline import run_baseline
+        return run_baseline(ROOT, variant=2)
     if name == INHERITED:
         winner = ranked_grid().iloc[0]
         path = GRID/Path(winner['Output Folder']).name
@@ -108,7 +111,12 @@ def formation_market_returns():
 
 @lru_cache(None)
 def calendar():
-    d = pd.read_csv(book_path('published') / 'portfolio_daily.csv', parse_dates=['Date'], index_col='Date')
+    # Both schedules have the same half-year boundaries. Section 06 also
+    # runs on a fresh checkout without the historical re-entry grid.
+    path = book_path('published') / 'portfolio_daily.csv'
+    if not path.exists():
+        path = book_path('Baseline 2') / 'portfolio_daily.csv'
+    d = pd.read_csv(path, parse_dates=['Date'], index_col='Date')
     rf = load_treasury_yields().reindex(d.index-pd.Timedelta(days=1), method='ffill', tolerance='7D')
     rf = pd.Series(np.expm1(np.log1p(rf.to_numpy()/100)/252), index=d.index, name='Treasury')
     assert rf.notna().all() and d.index.is_unique and d.index.is_monotonic_increasing
@@ -134,6 +142,7 @@ class Pair:
     moving_z: np.ndarray
     events: np.ndarray
     reentry: np.ndarray
+    sector: str = ""
 
 
 @lru_cache(None)
@@ -185,7 +194,8 @@ def get_book(name):
                              market_ratio, (form.iloc[:, 0]-form.iloc[:, 1]).std()/2, hl, s,
                              live.to_numpy(), z.iloc[start:].to_numpy(), inward.iloc[start:].to_numpy(),
                              recent_corr.iloc[start:].to_numpy(), rolling.iloc[start:].to_numpy(),
-                             actions, rows.Action.eq('Re-entry').to_numpy()))
+                             actions, rows.Action.eq('Re-entry').to_numpy(),
+                             str(row['Industry Group Code'])[:2]))
         result.append((idx, rf.loc[idx].to_numpy(), book))
     return result
 
@@ -209,7 +219,7 @@ def admit(p, i, direction, gate, rate, remaining):
     return True
 
 
-def fresh_orders(p, mode):
+def fresh_orders(p, mode, thresholds=(1.5, 0., 5.)):
     """Independent signal stream using the project's permanent within-window stop."""
     if mode == 'rolling center':
         signal = p.moving_z
@@ -220,7 +230,10 @@ def fresh_orders(p, mode):
     events = np.full(len(p.px), np.nan)
     blocked, direction = False, 0
     for i, score in enumerate(signal[:-1]):
-        order, blocked = decide_order(direction, score, blocked, 1.5, 0., 5.)
+        if mode == 'rolling entry' and not direction:
+            # Once invested, the formation score controls convergence and stops.
+            score = p.moving_z[i]
+        order, blocked = decide_order(direction, score, blocked, *thresholds)
         if i == len(events)-1:
             order = (0, 'End of window') if direction else None
         if order:
@@ -231,13 +244,35 @@ def fresh_orders(p, mode):
     return events
 
 
+@lru_cache(None)
+def signal_thresholds(schedule):
+    if schedule == 'Baseline 2':
+        from baseline import load_baseline
+        params = load_baseline(ROOT, variant=2)['parameters']
+        return params['entry_z'], params['exit_z'], params['stop_z']
+    return SCHEDULES[schedule][-3:]
+
+
 def replay(p, rates, rules, funding, *, completed=None, entry_hedges=None):
     hedge = {'EG': p.beta, 'equal dollars': 1., 'vol balance': p.vol_ratio,
              'market balance': p.market_ratio, 'half shrink': (1+p.beta)/2}[rules.hedge]
-    events = p.events if rules.signal == 'shadow' else fresh_orders(p, rules.signal)
+    events = p.events
+    if rules.signal != 'shadow':
+        events = fresh_orders(p, rules.signal, signal_thresholds(rules.schedule))
 
     def eligible(i, event, rate):
         return admit(p, i, event, rules.gate, rate, len(rates)-i-1)
+
+    if rules.exit == 'rolling exit':
+        # Keep baseline orders and stops. A rolling target can only close earlier.
+        target = signal_thresholds(rules.schedule)[1]
+        events = events.copy()
+        position = 0
+        for i, event in enumerate(events):
+            if np.isfinite(event):
+                position = event
+            elif position and position * p.moving_z[i] >= -target:
+                events[i] = position = 0
 
     return replay_events(p.px, p.z, events, rates, hedge, rules.exit, funding,
                          eligible=eligible, completed=completed, entry_hedges=entry_hedges)
@@ -281,8 +316,11 @@ def replay_events(px, z, events, rates, hedge, exit_rule, funding, *,
 
 
 def weights(book, method):
-    if method == 'industry balance':
-        groups = [p.industry for p in book]
+    if method == 'pair cap':
+        # The remainder accrues bills through pair_history.
+        return np.full(len(book), min(.10, 1 / len(book))) if book else np.empty(0)
+    if method in ('industry balance', 'sector balance'):
+        groups = [p.industry if method == 'industry balance' else p.sector for p in book]
         return np.array([1/(len(set(groups))*groups.count(g)) for g in groups])
     if method == 'name overlap':
         legs = [t for p in book for t in (p.a, p.b)]

@@ -84,14 +84,19 @@ def stock_volatility(prices):
     return np.log(prices.where(prices > 0)).diff().rolling(21).std() * np.sqrt(252)
 
 
+def weighted_stock_volatility(prices, beta):
+    """Gross-dollar weighted 21-session volatility for legs A and B, in order."""
+    vol = stock_volatility(prices)
+    return (vol.iloc[:, 0] + abs(beta) * vol.iloc[:, 1]) / (1 + abs(beta))
+
+
 def pair_path(history, close, pair, model=None):
     """The last formation close supplies the first signal of each trading window."""
     prices = pd.concat([history, close])
     log_prices = np.log(prices)
     spread = log_prices[pair.A] - pair.Beta * log_prices[pair.B]
     returns = log_prices.diff()
-    vol = stock_volatility(prices)
-    stock_vol = (vol[pair.A] + abs(pair.Beta) * vol[pair.B]) / (1 + abs(pair.Beta))
+    stock_vol = weighted_stock_volatility(prices[[pair.A, pair.B]], pair.Beta)
     corr = returns[pair.A].rolling(21).corr(returns[pair.B])
     past = spread.shift().rolling(63)
 
@@ -105,7 +110,6 @@ def pair_path(history, close, pair, model=None):
         quarter=lag((spread - past.mean()) / past.std()),
         correlation=lag(corr),
         volatility=lag(stock_vol),
-        fill_volatility=stock_vol.loc[close.index].to_numpy(),
     )
     if model is not None:
         state = continuous_signals(history, close, *model)

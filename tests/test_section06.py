@@ -45,7 +45,7 @@ class ExperimentTests(unittest.TestCase):
         after = pair_path(history, close, pair)
         for field in ('z', 'quarter', 'volatility', 'correlation'):
             self.assertEqual(before[field][0], after[field][0])
-        self.assertNotEqual(before['fill_volatility'][0], after['fill_volatility'][0])
+        self.assertNotEqual(before['volatility'][1], after['volatility'][1])
 
     def test_rejected_entry_earns_cash_and_fees_apply_on_both_fills(self):
         path = dict(close=np.ones((3, 2)), z=np.array([-2., -2., 0.]), beta=1.)
@@ -53,6 +53,13 @@ class ExperimentTests(unittest.TestCase):
         nav, events = replay(path, [.01]*3, params, fee=.0003, gate=[False, True, False])
         self.assertEqual([i for i, _ in events], [1, 2])
         self.assertAlmostEqual(nav[-1], 1.01**2 * (1 - .0003) / (1 + .0003))
+
+    def test_volatility_screen_retries_and_keeps_position_when_volatility_falls(self):
+        path = dict(close=np.ones((5, 2)), z=np.array([1.8, 2., 2.2, 1.8, .3]), beta=1.)
+        params = dict(entry_z=1.5, exit_z=.5, stop_z=4.)
+        vol = np.array([.17, .20, .23, .12, .11])
+        _, fills = replay(path, np.zeros(5), params, fee=.0003, gate=vol > .20)
+        self.assertEqual([day for day, _ in fills], [2, 4])
 
     def test_study_cells_separate_computation_from_plots(self):
         for path in (ROOT / 'notebooks').glob('06_*.ipynb'):
@@ -73,21 +80,34 @@ class ExperimentTests(unittest.TestCase):
 
     def test_reading_order_and_notebook_structure(self):
         notebooks = sorted((ROOT / 'notebooks').glob('06_*.ipynb'))
-        self.assertTrue(notebooks)
-        for number, path in enumerate(notebooks, 1):
+        families = ('market_regime', 'hedge_ratios', 'entry_signal_filtering',
+                    'exit_signals', 'pair_budgets', 'pairs_with_spy',
+                    'post_stop_reentry', 'execution_timing')
+        expected = [f'06_{i:02d}_{name}.ipynb' for i, name in enumerate(families, 1)]
+        self.assertEqual([p.name for p in notebooks], expected)
+        guide = (ROOT / 'notebooks/README.md').read_text()
+        for path in notebooks:
             with self.subTest(path=path):
-                prefix = f'06_{number:02d}'
-                self.assertTrue(path.name.startswith(prefix + '_'))
+                self.assertIn(f'({path.name})', guide)
+                prefix = path.name[:5]
                 cells = json.loads(path.read_text())['cells']
                 self.assertEqual(cells[0]['cell_type'], 'markdown')
                 self.assertTrue(cells[0]['source'][0].startswith('# ' + prefix))
-                headings = []
                 for cell in cells:
                     source = ''.join(cell['source'])
                     if cell['cell_type'] == 'code':
                         ast.parse(source)
                     else:
-                        headings.extend(re.findall(r'^## (Experiment|Investigation)$', source, re.M))
                         for link in re.findall(r'\]\(([^)]+\.ipynb)\)', source):
                             self.assertTrue((path.parent / link).is_file(), link)
-                self.assertEqual(headings, ['Experiment', 'Investigation'])
+                self.assertEqual(cells[-1]['cell_type'], 'code')
+                self.assertIn('comparison(', ''.join(cells[-1]['source']))
+                outputs = cells[-1]['outputs']
+                table = ''.join(outputs[-1]['data']['text/html'])
+                for label in ('Round trips', 'Full Sharpe', 'Change vs. EG', 'Early Sharpe',
+                              'Late Sharpe', 'CAGR', 'Max drawdown', 'Baseline 2'):
+                    self.assertIn(label, table)
+                for cell in cells:
+                    if cell['cell_type'] == 'code':
+                        self.assertIsNotNone(cell['execution_count'])
+                        self.assertFalse(any(o['output_type'] == 'error' for o in cell['outputs']))

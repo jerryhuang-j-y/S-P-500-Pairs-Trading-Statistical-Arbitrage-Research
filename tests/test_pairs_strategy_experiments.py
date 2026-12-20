@@ -9,11 +9,52 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from pairs_strategy_experiments import (
-    Funding, Pair, Rules, exposure_schedule, funded_portfolio, replay, simultaneous_sharpe_bound,
+    Funding, Pair, Rules, exposure_schedule, fresh_orders, funded_portfolio, replay,
+    signal_thresholds, simultaneous_sharpe_bound, weights,
 )
 
 
 class StrategyExperimentTests(unittest.TestCase):
+    def test_rolling_target_and_independent_signals(self):
+        px = np.ones((5, 2))
+        scores = np.array([-2., -1., -.4, -2., -1., 0.])
+        pair = Pair('Group', 'A', 'B', 1., 1., 1., .02, 8., .02, px,
+                    np.full(6, -2.), np.ones(6, bool), np.ones(6), scores,
+                    np.array([1., np.nan, np.nan, np.nan, 0.]), np.zeros(5, bool))
+        original = pair.events.copy()
+        completed = np.zeros(5, int)
+        replay(pair, np.zeros(5), Rules(schedule='Baseline 2', exit='rolling exit'),
+               Funding(), completed=completed)
+        np.testing.assert_array_equal(completed, [0, 0, 1, 0, 0])
+        np.testing.assert_array_equal(pair.events, original)
+        orders = fresh_orders(pair, 'rolling center', signal_thresholds('Baseline 2'))
+        np.testing.assert_equal(orders, [1., np.nan, 0., 1., 0.])
+        np.testing.assert_equal(fresh_orders(pair, 'rolling center'), original)
+
+    def test_rolling_entry_keeps_formation_exit_and_stop(self):
+        from types import SimpleNamespace
+        pair = SimpleNamespace(
+            px=np.ones((7, 2)),
+            moving_z=np.array([1.7, 0., 2., -2., 0., 2., 2., 0.]),
+            z=np.array([1.2, 1., .4, -.8, -4., 0., 0., 0.]),
+        )
+        # Ignore rolling convergence at the second close. After a formation
+        # stop on the second trade, the next rolling signal cannot reopen it.
+        orders = fresh_orders(pair, 'rolling entry', signal_thresholds('Baseline 2'))
+        np.testing.assert_equal(orders, [-1., np.nan, 0., 1., 0., np.nan, np.nan])
+
+    def test_pair_cap_leaves_unallocated_capital_in_bills(self):
+        np.testing.assert_allclose(weights([None]*4, 'pair cap'), [.10]*4)
+        np.testing.assert_allclose(weights([None]*12, 'pair cap'), [1/12]*12)
+        self.assertEqual(weights([], 'pair cap').size, 0)
+
+    def test_sector_and_industry_group_budgets(self):
+        from types import SimpleNamespace
+        book = [SimpleNamespace(sector=code[:2], industry=code)
+                for code in ('1010', '1020', '2010')]
+        np.testing.assert_allclose(weights(book, 'sector balance'), [.25, .25, .5])
+        np.testing.assert_allclose(weights(book, 'industry balance'), [1/3]*3)
+
     def test_entry_uses_previous_close_and_charges_both_legs(self):
         px = np.array([[100., 100.], [102., 98.], [104., 96.]])
         pair = Pair('Group', 'A', 'B', 1., 1., 1., .02, 8., .02, px,
