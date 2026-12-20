@@ -11,7 +11,7 @@ from IPython.display import display
 import experiment_metrics as em
 from allocation_analysis import concentration
 from baseline import load_baseline
-from experiment_metrics import differences, moments, paired_blocks
+from experiment_metrics import differences
 from hedge_replay import exposures, opening, replay_book, restore_extreme, restore_reg
 from joint_grid_search import performance_metrics
 from pairs_strategy_experiments import market, price
@@ -69,15 +69,6 @@ def verify_hedge_replay(base, equal, saved, eg, dollar, trades):
         dollar["Entry Price A"] * dollar["Units A"], -dollar["Entry Price B"] * dollar["Units B"]
     )
     return keys
-
-
-def matched_ledgers(args, saved):
-    """Reconstruct both hedge books on the saved trades for comparison and attribution."""
-    _, _, trades, *_ = args
-    base, eg = replay_book(*args, sizing=lambda pair: pair.Beta)
-    equal, dollar = replay_book(*args, sizing=lambda pair: 1.0)
-    keys = verify_hedge_replay(base, equal, saved, eg, dollar, trades)
-    return base, eg, equal, dollar, keys
 
 
 def hedge_metrics(base, eg, initial, equal, dollar):
@@ -182,11 +173,6 @@ def show_exposure(t, exposure):
         f"Average absolute entry imbalance across trades fell from {t.Imbalance.abs().mean():.2%} to zero."
     )
     display(exposure.round(5))
-
-
-def show_trade_effects(t):
-    print("Average net trade return change, in basis points")
-    display((10000 * t[["Gross effect", "Fee effect", "Return change"]].mean()).round(3))
 
 
 def wealth_attribution(base, initial, equal, dollar, eg, t, windows):
@@ -345,14 +331,6 @@ def restore_hedges(args, compare):
     return extreme
 
 
-def window_volatility(equal, base, w):
-    w = w.copy()
-    w["Vol change"] = (
-        equal.groupby("Window")["Net Return"].std() - base.groupby("Window")["Net Return"].std()
-    ) * np.sqrt(252)
-    return w
-
-
 def show_extreme_hedges(t, extreme):
     severe = t.Imbalance.abs().ge(0.5)
     print(
@@ -375,29 +353,6 @@ def plot_hedge_volatility(t, w):
     for ax in axes:
         ax.axhline(0, color="0.3", lw=0.8)
     plt.show()
-
-
-def complete_window_moments(windows, base, equal, rates):
-    complete = windows.index[~windows.Shortened]
-    n = len(complete)
-    b, e = [
-        moments(path["Net Return"], rates, base.Window).loc[complete].to_numpy()
-        for path in (base, equal)
-    ]
-    return complete, n, b, e
-
-
-def observed_change(b, e, compare, equal, complete):
-    observed = differences(b[None], e[None])[0]
-    np.testing.assert_allclose(
-        observed[0], compare(equal.loc[equal.Window.isin(complete), "Net Return"])["Δ Sharpe"]
-    )
-    return observed
-
-
-def bootstrap_hedges(b, e):
-    draws = {size: paired_blocks(b, e, size, 6100 + size) for size in (1, 2, 4)}
-    return draws
 
 
 def hedge_intervals(draws, observed):

@@ -5,18 +5,10 @@ import pandas as pd
 
 from experiment_replay import load_replay, run_variants
 from pairs_strategy_experiments import (
-    Funding,
     calendar,
     market,
-    pair_returns,
     simultaneous_sharpe_bound,
 )
-from section6 import baseline_rule
-
-
-def fixed_hedge(name):
-    """Apply one sizing rule to the original Baseline 2 trade schedule."""
-    return pair_returns(baseline_rule(hedge=name), Funding())
 
 
 def kalman_hedge(root, control):

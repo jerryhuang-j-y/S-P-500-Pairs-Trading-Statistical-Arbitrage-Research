@@ -11,13 +11,6 @@ from allocation_experiments import INDUSTRY_BUDGETS
 from experiment_metrics import sharpe
 
 
-def industry_capital(windows2):
-    control2 = "Baseline 2"
-    start = windows2.set_index("Window")["Initial Capital"]
-    capital2 = start.iloc[0]
-    return control2, capital2
-
-
 def check_industry_weights(runs2):
     industry_totals = (
         runs2[INDUSTRY_BUDGETS][3].groupby(["Window", "Industry Group"])["Weight"].sum()
@@ -44,11 +37,6 @@ def plot_industry_returns(control2, runs2, capital2, out2):
     fig.tight_layout()
     fig.savefig(out2 / "equal_industry_budgets.png", dpi=160, bbox_inches="tight")
     plt.show()
-
-
-def industry_budgets(runs):
-    portfolio, _, stats, _ = runs[INDUSTRY_BUDGETS][:4]
-    return portfolio, 1 + stats.set_index("Window")["Return"]
 
 
 def contribution_summary(t, window_impact):
@@ -113,20 +101,6 @@ def show_extremes(ranked, cols):
     )
 
 
-def pair_contributions(t):
-    pair_table = (
-        t.groupby("Pair")
-        .agg(
-            Trades=("Pair", "size"),
-            Windows=("Window", "nunique"),
-            Direct=("Direct $", "sum"),
-            Impact=("Impact $", "sum"),
-        )
-        .sort_values("Impact", ascending=False)
-    )
-    return pair_table
-
-
 def show_pair_contributions(pair_table):
     print("Top five pairs by contribution to ending wealth ($)")
     display(pair_table.head().style.format({"Direct": "{:+,.0f}", "Impact": "{:+,.0f}"}))
@@ -184,11 +158,6 @@ def plot_industry_impact(pairs, window_impact):
         ax.set(title=title, xlabel="Contribution to ending wealth ($)")
         ax.grid(axis="x", alpha=0.2)
     plt.show()
-
-
-def cluster_returns(window_impact, clusters, growth, windows2):
-    clusters["Impact $"] = window_impact
-    clusters["Return change"] = growth - 1 - windows2.set_index("Window")["Cumulative Return"]
 
 
 def concentration_stages(clusters):

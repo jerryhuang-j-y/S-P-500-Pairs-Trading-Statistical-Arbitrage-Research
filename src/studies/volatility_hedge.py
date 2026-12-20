@@ -12,7 +12,6 @@ from studies.hedge_study import hedge_settings, load_hedge_accounts, load_hedge_
 
 BASE = "Baseline 2"
 BALANCED = "Volatility balanced"
-HORIZONS = (10, 20, 40)
 TRADE = KEYS + ["Entry Date", "Exit Date", "Direction"]
 
 
@@ -57,11 +56,11 @@ def run(root):
     return book, windows, prices, ledgers, pd.DataFrame(metrics), blocks
 
 
-def persistence(book, windows, prices):
+def persistence(book, windows, prices, horizons=(10, 20, 40)):
     sample = book[KEYS + ["VR"]].copy()
     sample["Quintile"] = pd.qcut(sample.VR, 5, labels=False) + 1
     estimates = []
-    for h in HORIZONS:
+    for h in horizons:
         ratios = []
         for pair in sample.itertuples():
             w = windows.loc[pair.Window]
@@ -79,7 +78,7 @@ def persistence(book, windows, prices):
         slope, intercept = np.polyfit(x, y, 1)
         estimates.append({"Days": h, "N": len(valid), "Spearman": x.corr(y, method="spearman"),
                           "Intercept": intercept, "Slope": slope, "R²": x.corr(y)**2})
-    grouped = sample.groupby("Quintile")[["VR", *HORIZONS]]
+    grouped = sample.groupby("Quintile")[["VR", *horizons]]
     return pd.DataFrame(estimates).set_index("Days"), grouped.mean(), grouped.count()
 
 
@@ -151,14 +150,6 @@ def summary(trades, daily):
             "One-stock losses / pair-days": d["One stock"].mean(),
         }
     return pd.DataFrame(result)
-
-
-def by_imbalance(trades):
-    baseline = trades[trades.Model == BASE].set_index("Trade")
-    bands = pd.qcut(baseline["Formation imbalance"], 5, labels=False) + 1
-    return trades.groupby([trades.Trade.map(bands).rename("Quintile"), "Model"])[
-        ["Formation imbalance", "Realized imbalance", "Dominance", "Annualized pair vol", "MAE"]
-    ].mean()
 
 
 def window_comparison(blocks, windows):

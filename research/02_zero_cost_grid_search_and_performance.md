@@ -1,8 +1,8 @@
 # Joint parameter grid search — training partition only — zero transaction costs
 
-Test **1,248 feasible combinations**.
-Formation: 3, 6, 12, 18 months; trading: 2, 3, 6, 12 months; return correlation: 0.8, 0.9;
-Engle–Granger significance: 0.01, 0.05; entry: 1.5, 2.0, 2.5; exit: 0, 0.5;
+Test **1,248 feasible combinations**.\
+Formation: 3, 6, 12, 18 months; trading: 2, 3, 6, 12 months; return correlation: 0.8, 0.9;\
+Engle–Granger significance: 0.01, 0.05; entry: 1.5, 2.0, 2.5; exit: 0, 0.5;\
 stop: 3.0, 3.5, 4.0, 4.5.
 
 0 bps per leg at entry and exit
@@ -39,34 +39,34 @@ stop: 3.0, 3.5, 4.0, 4.5.
 
 ### Cumulative return, trailing return and drawdown
 
-![Cumulative return, trailing return and drawdown](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/portfolio_performance.png)
+![Cumulative return, trailing return and drawdown](assets/zero_cost/portfolio_performance.png)
 
 ## Annual performance
 
 | Year | Return | Portfolio P&L ($) | Completed trades | Win rate | Partial year |
 | --- | --- | --- | --- | --- | --- |
 | 2016 | -1.04% | $-1,044.68 | 29 | 48.3% | Yes |
-| 2017 | 1.64% | $1,619.77 | 18 | 66.7% | No |
-| 2018 | 2.15% | $2,163.60 | 34 | 55.9% | No |
-| 2019 | 0.40% | $405.99 | 24 | 62.5% | No |
-| 2020 | 5.46% | $5,633.88 | 30 | 70.0% | No |
-| 2021 | 6.40% | $6,961.36 | 42 | 78.6% | No |
-| 2022 | 5.45% | $6,302.17 | 21 | 71.4% | No |
+| 2017 | 1.64% | \$1,619.77 | 18 | 66.7% | No |
+| 2018 | 2.15% | \$2,163.60 | 34 | 55.9% | No |
+| 2019 | 0.40% | \$405.99 | 24 | 62.5% | No |
+| 2020 | 5.46% | \$5,633.88 | 30 | 70.0% | No |
+| 2021 | 6.40% | \$6,961.36 | 42 | 78.6% | No |
+| 2022 | 5.45% | \$6,302.17 | 21 | 71.4% | No |
 | 2023 | -2.81% | $-3,433.72 | 14 | 35.7% | Yes |
 
 ### Annual return and trade count
 
-![Annual return and trade count](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/annual_performance.png)
+![Annual return and trade count](assets/zero_cost/annual_performance.png)
 
 ### Monthly return heatmap
 
-![Monthly return heatmap](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/monthly_returns.png)
+![Monthly return heatmap](assets/zero_cost/monthly_returns.png)
 
 ## Trade outcomes
 
 ### Trade profit, loss and holding time
 
-![Trade profit, loss and holding time](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/trade_outcomes.png)
+![Trade profit, loss and holding time](assets/zero_cost/trade_outcomes.png)
 
 ## Losing trades by exit reason
 
@@ -78,62 +78,62 @@ stop: 3.0, 3.5, 4.0, 4.5.
 
 | Exit reason | Loss ($) | Share of total losses (%) | Portfolio return contribution (pp) |
 | --- | --- | --- | --- |
-| Stop loss | $19,799.09 | 89.0% | -19.80 |
-| Window end | $2,338.98 | 10.5% | -2.34 |
-| Mean reversion | $115.40 | 0.5% | -0.12 |
+| Stop loss | \$19,799.09 | 89.0% | -19.80 |
+| Window end | \$2,338.98 | 10.5% | -2.34 |
+| Mean reversion | \$115.40 | 0.5% | -0.12 |
 
 ### Losing trade counts and losses
 
-![Losing trade counts and losses](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/losing_trade_exits.png)
+![Losing trade counts and losses](assets/zero_cost/losing_trade_exits.png)
 
 ## Top ten pair contributions
 
 | Pair | P&L ($) | Trades | Selected windows |
 | --- | --- | --- | --- |
-| MCO / SPGI | $4,129.11 | 5 | 1 |
-| MLM / VMC | $2,120.12 | 8 | 2 |
-| LUV / UAL | $1,961.61 | 4 | 2 |
-| ALK / DAL | $1,842.42 | 1 | 1 |
-| QRVO / SWKS | $1,503.45 | 2 | 1 |
-| AEP / ED | $1,314.70 | 7 | 2 |
-| AFL / L | $1,202.17 | 3 | 1 |
-| AWK / NEE | $939.50 | 3 | 1 |
-| HST / KIM | $882.08 | 1 | 1 |
-| CCL / RCL | $860.92 | 2 | 1 |
+| MCO / SPGI | \$4,129.11 | 5 | 1 |
+| MLM / VMC | \$2,120.12 | 8 | 2 |
+| LUV / UAL | \$1,961.61 | 4 | 2 |
+| ALK / DAL | \$1,842.42 | 1 | 1 |
+| QRVO / SWKS | \$1,503.45 | 2 | 1 |
+| AEP / ED | \$1,314.70 | 7 | 2 |
+| AFL / L | \$1,202.17 | 3 | 1 |
+| AWK / NEE | \$939.50 | 3 | 1 |
+| HST / KIM | \$882.08 | 1 | 1 |
+| CCL / RCL | \$860.92 | 2 | 1 |
 
 ### Largest and smallest pair contributions
 
-![Largest and smallest pair contributions](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/pair_contributions.png)
+![Largest and smallest pair contributions](assets/zero_cost/pair_contributions.png)
 
 ## Profit concentration
 
 | Remove best | Number removed | Removed profit ($) | Share of all positive profits | Share of net portfolio profit | Remaining profit ($) | Remaining profit / initial capital |
 | --- | --- | --- | --- | --- | --- | --- |
-| Trades | 1 | $2,062.95 | 5.0% | 11.1% | $16,545.41 | 16.55% |
-| Trades | 5 | $7,601.37 | 18.6% | 40.8% | $11,006.98 | 11.01% |
-| Trades | 10 | $12,247.22 | 30.0% | 65.8% | $6,361.13 | 6.36% |
-| Pairs | 1 | $4,129.11 | 13.2% | 22.2% | $14,479.24 | 14.48% |
-| Pairs | 5 | $11,556.71 | 37.0% | 62.1% | $7,051.64 | 7.05% |
-| Pairs | 10 | $16,756.08 | 53.7% | 90.0% | $1,852.27 | 1.85% |
+| Trades | 1 | \$2,062.95 | 5.0% | 11.1% | \$16,545.41 | 16.55% |
+| Trades | 5 | \$7,601.37 | 18.6% | 40.8% | \$11,006.98 | 11.01% |
+| Trades | 10 | \$12,247.22 | 30.0% | 65.8% | \$6,361.13 | 6.36% |
+| Pairs | 1 | \$4,129.11 | 13.2% | 22.2% | \$14,479.24 | 14.48% |
+| Pairs | 5 | \$11,556.71 | 37.0% | 62.1% | \$7,051.64 | 7.05% |
+| Pairs | 10 | \$16,756.08 | 53.7% | 90.0% | \$1,852.27 | 1.85% |
 
 ### Profit after removing the biggest winners
 
-![Profit after removing the biggest winners](outputs/trade_history_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/profit_concentration.png)
+![Profit after removing the biggest winners](assets/zero_cost/profit_concentration.png)
 
 ## Ten most profitable trades
 
 | Pair | Entry Date | Exit Date | Net P/L ($) | Exit Reason |
 | --- | --- | --- | --- | --- |
-| LUV / UAL | 2022-10-20 | 2022-12-16 | $2,062.95 | Mean reversion |
-| ALK / DAL | 2022-07-01 | 2022-10-20 | $1,842.42 | Mean reversion |
-| MCO / SPGI | 2020-03-18 | 2020-03-20 | $1,297.33 | Mean reversion |
-| LUV / UAL | 2022-07-22 | 2022-08-02 | $1,217.91 | Mean reversion |
-| MCO / SPGI | 2020-03-25 | 2020-04-02 | $1,180.76 | Mean reversion |
-| QRVO / SWKS | 2022-09-01 | 2022-10-11 | $1,042.05 | Mean reversion |
-| MLM / VMC | 2018-04-26 | 2018-05-04 | $989.24 | Mean reversion |
-| ALK / UAL | 2022-01-21 | 2022-02-10 | $891.32 | Mean reversion |
-| HST / KIM | 2021-01-26 | 2021-02-17 | $882.08 | Mean reversion |
-| CFG / PNC | 2019-02-08 | 2019-03-08 | $841.16 | Mean reversion |
+| LUV / UAL | 2022-10-20 | 2022-12-16 | \$2,062.95 | Mean reversion |
+| ALK / DAL | 2022-07-01 | 2022-10-20 | \$1,842.42 | Mean reversion |
+| MCO / SPGI | 2020-03-18 | 2020-03-20 | \$1,297.33 | Mean reversion |
+| LUV / UAL | 2022-07-22 | 2022-08-02 | \$1,217.91 | Mean reversion |
+| MCO / SPGI | 2020-03-25 | 2020-04-02 | \$1,180.76 | Mean reversion |
+| QRVO / SWKS | 2022-09-01 | 2022-10-11 | \$1,042.05 | Mean reversion |
+| MLM / VMC | 2018-04-26 | 2018-05-04 | \$989.24 | Mean reversion |
+| ALK / UAL | 2022-01-21 | 2022-02-10 | \$891.32 | Mean reversion |
+| HST / KIM | 2021-01-26 | 2021-02-17 | \$882.08 | Mean reversion |
+| CFG / PNC | 2019-02-08 | 2019-03-08 | \$841.16 | Mean reversion |
 
 ## Stock exposure and overlap
 
@@ -148,15 +148,15 @@ stop: 3.0, 3.5, 4.0, 4.5.
 
 | Date | Stock | Pairs | Long pairs | Short pairs | Net exposure ($) | Net exposure / equity (%) | Gross exposure / equity (%) | Pairs held |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2017-02-16 | ETR | 3 | 3 | 0 | $25,352.41 | +25.44% | 25.44% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-13 | ETR | 3 | 3 | 0 | $25,070.21 | +25.26% | 25.26% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-10 | ETR | 3 | 3 | 0 | $24,955.24 | +25.17% | 25.17% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-08 | ETR | 3 | 3 | 0 | $24,875.11 | +25.10% | 25.10% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-09 | ETR | 3 | 3 | 0 | $24,735.75 | +24.96% | 24.96% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-14 | ETR | 3 | 3 | 0 | $24,662.58 | +24.89% | 24.89% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-06 | ETR | 3 | 3 | 0 | $24,666.07 | +24.88% | 24.88% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-15 | ETR | 3 | 3 | 0 | $24,655.62 | +24.87% | 24.87% | AEP / ETR, ES / ETR, ETR / WEC |
-| 2017-02-07 | ETR | 3 | 3 | 0 | $24,624.27 | +24.85% | 24.85% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-16 | ETR | 3 | 3 | 0 | \$25,352.41 | +25.44% | 25.44% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-13 | ETR | 3 | 3 | 0 | \$25,070.21 | +25.26% | 25.26% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-10 | ETR | 3 | 3 | 0 | \$24,955.24 | +25.17% | 25.17% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-08 | ETR | 3 | 3 | 0 | \$24,875.11 | +25.10% | 25.10% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-09 | ETR | 3 | 3 | 0 | \$24,735.75 | +24.96% | 24.96% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-14 | ETR | 3 | 3 | 0 | \$24,662.58 | +24.89% | 24.89% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-06 | ETR | 3 | 3 | 0 | \$24,666.07 | +24.88% | 24.88% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-15 | ETR | 3 | 3 | 0 | \$24,655.62 | +24.87% | 24.87% | AEP / ETR, ES / ETR, ETR / WEC |
+| 2017-02-07 | ETR | 3 | 3 | 0 | \$24,624.27 | +24.85% | 24.85% | AEP / ETR, ES / ETR, ETR / WEC |
 | 2016-12-01 | USB | 5 | 0 | 5 | $-20,261.55 | -20.46% | 20.46% | FITB / USB, KEY / USB, MTB / USB, RF / USB, USB / ZION |
 | 2016-11-30 | USB | 5 | 0 | 5 | $-19,951.94 | -20.11% | 20.11% | FITB / USB, KEY / USB, MTB / USB, RF / USB, USB / ZION |
 | 2016-11-25 | USB | 5 | 0 | 5 | $-19,871.52 | -20.00% | 20.00% | FITB / USB, KEY / USB, MTB / USB, RF / USB, USB / ZION |
@@ -175,23 +175,23 @@ stop: 3.0, 3.5, 4.0, 4.5.
 
 | Industry Group | PnL ($) | Contribution (pp) | Sleeve total return | CAGR | Volatility | Sharpe | Max drawdown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Consumer Services | $1,919.30 | +1.92 | 21.29% | 2.74% | 4.07% | 0.2984 | 5.03% |
-| Financial Services | $5,147.65 | +5.15 | 16.93% | 2.22% | 2.56% | 0.2687 | 4.41% |
-| Materials | $2,120.12 | +2.12 | 12.66% | 1.68% | 2.93% | 0.0536 | 3.65% |
-| Banks | $545.80 | +0.55 | 11.70% | 1.56% | 3.31% | 0.0106 | 5.43% |
-| Energy | $1,159.60 | +1.16 | 6.07% | 0.83% | 6.76% | -0.1032 | 12.91% |
-| Semiconductors & Semiconductor Equipment | $1,353.76 | +1.35 | 6.08% | 0.83% | 2.48% | -0.2805 | 8.23% |
-| Utilities | $769.33 | +0.77 | 6.40% | 0.87% | 2.02% | -0.3242 | 3.70% |
-| Consumer Durables & Apparel | $219.59 | +0.22 | -0.26% | -0.04% | 4.00% | -0.3904 | 9.19% |
-| Transportation | $2,800.41 | +2.80 | 0.26% | 0.04% | 3.65% | -0.4086 | 8.66% |
-| Insurance | $1,202.17 | +1.20 | 6.23% | 0.85% | 1.41% | -0.4782 | 2.53% |
-| Food, Beverage & Tobacco | $471.73 | +0.47 | 6.60% | 0.90% | 1.01% | -0.6225 | 1.66% |
-| Capital Goods | $7.14 | +0.01 | -1.42% | -0.20% | 2.59% | -0.6667 | 7.54% |
-| Equity Real Estate Investment Trusts (REITs) | $681.21 | +0.68 | -0.21% | -0.03% | 2.27% | -0.6862 | 6.04% |
-| Media & Entertainment | $318.76 | +0.32 | 2.09% | 0.29% | 0.86% | -1.4447 | 0.94% |
+| Consumer Services | \$1,919.30 | +1.92 | 21.29% | 2.74% | 4.07% | 0.2984 | 5.03% |
+| Financial Services | \$5,147.65 | +5.15 | 16.93% | 2.22% | 2.56% | 0.2687 | 4.41% |
+| Materials | \$2,120.12 | +2.12 | 12.66% | 1.68% | 2.93% | 0.0536 | 3.65% |
+| Banks | \$545.80 | +0.55 | 11.70% | 1.56% | 3.31% | 0.0106 | 5.43% |
+| Energy | \$1,159.60 | +1.16 | 6.07% | 0.83% | 6.76% | -0.1032 | 12.91% |
+| Semiconductors & Semiconductor Equipment | \$1,353.76 | +1.35 | 6.08% | 0.83% | 2.48% | -0.2805 | 8.23% |
+| Utilities | \$769.33 | +0.77 | 6.40% | 0.87% | 2.02% | -0.3242 | 3.70% |
+| Consumer Durables & Apparel | \$219.59 | +0.22 | -0.26% | -0.04% | 4.00% | -0.3904 | 9.19% |
+| Transportation | \$2,800.41 | +2.80 | 0.26% | 0.04% | 3.65% | -0.4086 | 8.66% |
+| Insurance | \$1,202.17 | +1.20 | 6.23% | 0.85% | 1.41% | -0.4782 | 2.53% |
+| Food, Beverage & Tobacco | \$471.73 | +0.47 | 6.60% | 0.90% | 1.01% | -0.6225 | 1.66% |
+| Capital Goods | \$7.14 | +0.01 | -1.42% | -0.20% | 2.59% | -0.6667 | 7.54% |
+| Equity Real Estate Investment Trusts (REITs) | \$681.21 | +0.68 | -0.21% | -0.03% | 2.27% | -0.6862 | 6.04% |
+| Media & Entertainment | \$318.76 | +0.32 | 2.09% | 0.29% | 0.86% | -1.4447 | 0.94% |
 | Commercial  & Professional Services | $-108.22 | -0.11 | -1.92% | -0.27% | 0.89% | -2.0146 | 2.34% |
 
-![Industry Sharpe and portfolio contribution](outputs/industry_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/industry_sharpe_and_contribution.png)
+![Industry Sharpe and portfolio contribution](assets/zero_cost/industry_sharpe_and_contribution.png)
 
 ## Industry trading activity
 
@@ -215,7 +215,7 @@ stop: 3.0, 3.5, 4.0, 4.5.
 
 ## Industry sleeve growth
 
-![Industry sleeves and portfolio growth](outputs/industry_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/industry_sleeve_growth.png)
+![Industry sleeves and portfolio growth](assets/zero_cost/industry_sleeve_growth.png)
 
 ## Industry returns by trading window
 
@@ -237,7 +237,7 @@ stop: 3.0, 3.5, 4.0, 4.5.
 | 14 | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% | -1.66% | -4.78% | -6.44% | 0.00% | 0.00% | -2.00% | 0.00% | 0.40% | 0.00% |
 | 15 | 0.00% | 3.36% | 0.00% | -0.30% | 0.00% | 0.00% | 0.24% | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% | 0.00% | -0.03% | 0.00% |
 
-![Industry returns by trading window](outputs/industry_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/industry_window_returns.png)
+![Industry returns by trading window](assets/zero_cost/industry_window_returns.png)
 
 ## Trade exits by sector
 
@@ -255,7 +255,7 @@ stop: 3.0, 3.5, 4.0, 4.5.
 | Utilities | 13 | 41 | 26 | 80 |
 | Real Estate | 1 | 3 | 2 | 6 |
 
-![Trade exits by sector](outputs/industry_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/sector_exit_type_pies.png)
+![Trade exits by sector](assets/zero_cost/sector_exit_types.png)
 
 # Spread plots for every completed trade
 
@@ -287,7 +287,7 @@ Notebook 8 compares next-close and next-open execution using the same selected p
 
 ## Portfolio growth
 
-![Next-close and next-open portfolio growth](outputs/next_open_execution_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/execution_comparison.png)
+![Next-close and next-open portfolio growth](assets/zero_cost/next_close_vs_next_open.png)
 
 # Continuous Kalman portfolio — zero transaction costs
 
@@ -305,7 +305,7 @@ Notebook 9 reselects pairs every six months using an 18-month formation period a
 | Maximum Drawdown | 0.73% |
 | Number of Trades | 141 |
 | Win Rate | 57.45% |
-| Average P/L per Trade ($) | $33.84 |
+| Average P/L per Trade ($) | \$33.84 |
 | Average Return per Trade | 0.10% |
 | Turnover (x) | 34.01 |
 
@@ -340,15 +340,15 @@ Notebook 10 checks how much of the saved best portfolio’s returns remains afte
 
 ## S&P 500 and oil adjustment
 
-![S&P 500 and oil adjustment](outputs/factor_residual_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/SP500_+_oil_returns.png)
+![S&P 500 and oil adjustment](assets/zero_cost/sp500_oil_adjusted_returns.png)
 
 ## Fama–French three-factor adjustment
 
-![Fama–French three-factor adjustment](outputs/factor_residual_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/Fama-French_3_returns.png)
+![Fama–French three-factor adjustment](assets/zero_cost/fama_french_three_factor_returns.png)
 
 ## Fama–French three factors and oil
 
-![Fama–French three factors and oil](outputs/factor_residual_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/Fama-French_3_+_oil_returns.png)
+![Fama–French three factors and oil](assets/zero_cost/fama_french_three_factor_oil_returns.png)
 
 ## Rolling factor adjustment
 
@@ -358,7 +358,7 @@ Notebook 10 checks how much of the saved best portfolio’s returns remains afte
 | Fama-French 3 | 1501 | 1.10% | 0.410 | -0.68% |
 | Fama-French 3 + oil | 1501 | 1.22% | 0.454 | -0.65% |
 
-![Rolling factor-adjusted returns](outputs/factor_residual_analysis_zero_cost/cb64c19613e1e11beb71/formation_months_18_trading_months_6_correlation_threshold_0.8_eg_significance_0.01_entry_z_1.5_exit_z_0.5_stop_z_4/rolling_adjusted_returns.png)
+![Rolling factor-adjusted returns](assets/zero_cost/rolling_adjusted_returns.png)
 
 ## Stock-level factor summary
 

@@ -61,11 +61,6 @@ def figure_writer(OUT):
     return savefig
 
 
-def check_event_clocks(events):
-    assert events["Recovered 0.5"].le(events["Recovered 1.5"]).all()
-    assert events["Recovered 1.5"].le(events["Recovered 4"]).all()
-
-
 def recovery_counts(events, execution_events, stops):
     rows = []
     for label, col in [
@@ -156,9 +151,9 @@ def recovery_lags(THRESHOLDS, events):
     return lag_summary
 
 
-def fixed_horizons(events, THRESHOLDS):
+def fixed_horizons(events, THRESHOLDS, followup_sessions=(1, 5, 10, 20, 40, 60)):
     horizon_rows = []
-    for horizon in [1, 5, 10, 20, 40, 60]:
+    for horizon in followup_sessions:
         eligible = events["Remaining sessions after signal"].ge(horizon)
         for h in THRESHOLDS:
             horizon_rows.append(
@@ -264,12 +259,6 @@ def align_paths(stops, paths, KEYS):
             )
     aligned = pd.DataFrame(path_records)
     return aligned
-
-
-def path_quantiles(aligned):
-    q = aligned.groupby("Lag")["Oriented z"].quantile([0.1, 0.5, 0.9]).unstack()
-    count = aligned.groupby("Lag").size()
-    return q, count
 
 
 def plot_paths(q, count, events, savefig):

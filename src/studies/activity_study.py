@@ -3,16 +3,10 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from IPython.display import Markdown, display
+from IPython.display import display
 from matplotlib.ticker import MaxNLocator, PercentFormatter
 
 from allocation_analysis import key_set
-
-
-def activity_directory(root):
-    OUT = root / "outputs/pair_activity_baseline_2"
-    OUT.mkdir(parents=True, exist_ok=True)
-    return OUT
 
 
 def load_activity(folder):
@@ -144,22 +138,3 @@ def plot_activity(window_counts, OUT):
     fig.tight_layout()
     fig.savefig(OUT / "selected_vs_active_pairs_by_window.png", dpi=160, bbox_inches="tight")
     plt.show()
-
-
-def show_totals(window_counts):
-    total_selected = int(window_counts["Selected pairs"].sum())
-    total_active = int(window_counts["Pairs that became active"].sum())
-    total_idle = total_selected - total_active
-    share = total_active / total_selected if total_selected else np.nan
-    display(
-        Markdown(
-            f"Across **{len(window_counts)} windows**, **{total_active} of {total_selected} selected pair-windows "
-            f"({share:.1%})** entered at least one trade; **{total_idle}** never traded. "
-            "These are pair-window counts, rather than distinct ticker pairs across the entire history."
-        )
-    )
-
-
-def save_activity(window_counts, OUT, pair_audit):
-    window_counts.to_csv(OUT / "selected_vs_active_pairs_by_window.csv")
-    pair_audit.to_csv(OUT / "selected_pair_activity_audit.csv", index=False)

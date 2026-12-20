@@ -12,7 +12,7 @@ BASE = "Baseline 2"
 STALL = "Stalled exit"
 
 
-def run(root):
+def run(root, *, block_size=2, seed=624):
     _, _, fee, daily, pairs, _, rates = load_replay(root)
     folder = run_baseline(root)
     paper = pd.read_csv(folder / "pair_daily.csv.gz", parse_dates=["Date"])
@@ -61,12 +61,14 @@ def run(root):
     summary = report(curves, rates)
     summary["Trades"] = len(audit)
     summary["Mean holding sessions"] = [audit.Original.mean(), audit.Actual.mean()]
-    return summary, audit, window_effects(curves, daily.Window), uncertainty(curves, rates, daily.Window)
+    return summary, audit, window_effects(curves, daily.Window), uncertainty(
+        curves, rates, daily.Window, block_size, seed
+    )
 
 
-def uncertainty(curves, rates, windows):
+def uncertainty(curves, rates, windows, block_size=2, seed=624):
     blocks = [moments(curves[name], rates, windows).to_numpy() for name in (BASE, STALL)]
-    draws = paired_blocks(*blocks, size=2, seed=624)
+    draws = paired_blocks(*blocks, size=block_size, seed=seed)
     return pd.Series(np.quantile(draws[:, 0], [.025, .975]), index=["Lower Δ Sharpe", "Upper Δ Sharpe"])
 
 

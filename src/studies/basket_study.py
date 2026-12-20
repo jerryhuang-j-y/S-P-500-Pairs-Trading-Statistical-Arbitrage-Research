@@ -4,10 +4,9 @@ import json
 
 import numpy as np
 import pandas as pd
-from IPython.display import display
 
 from baseline import run_baseline
-from experiment_books import cluster_agrees, equal_weights, from_books, triple_weights
+from experiment_books import cluster_agrees, from_books
 from risk_free import treasury_daily_returns
 
 
@@ -40,11 +39,6 @@ def mark_cluster_agreement(members, keys):
     return keys.assign(**{"Cluster agrees": [cluster_agrees(p, labels) for p in keys.itertuples()]})
 
 
-def mark_intersection(two, keys):
-    two_keys = set(zip(two.Window, two.Basket))
-    return keys.assign(**{"Both tests": [key in two_keys for key in zip(keys.Window, keys.Basket)]})
-
-
 def load_pair_paths(folder):
     audit = pd.read_csv(folder / "pair_daily.csv.gz", parse_dates=["Date"])
     audit["Basket"] = ["|".join(sorted(pair)) for pair in zip(audit.A, audit.B)]
@@ -55,31 +49,6 @@ def load_pair_paths(folder):
     return books
 
 
-def cluster_portfolios(baseline, books, keys, rf):
-    curves = {"Baseline 2": baseline["Net Return"]}
-    for rule in ["Cluster agrees", "Both tests"]:
-        curves[rule] = from_books(books, equal_weights(keys[keys[rule]]), baseline, rf)
-    return curves
-
-
-def show_selection_counts(keys):
-    display(
-        keys.groupby("Window").agg(
-            Selected=("A", "size"),
-            Cluster=("Cluster agrees", "sum"),
-            Intersection=("Both tests", "sum"),
-        )
-    )
-
-
-def compare_intersection(keys, johansen, baseline, rf, curves, two):
-    curves = curves.copy()
-    overlap = equal_weights(keys[keys["Both tests"]])
-    curves["Johansen on intersection"] = from_books(johansen, overlap, baseline, rf)
-    curves["Johansen universe"] = from_books(johansen, equal_weights(two), baseline, rf)
-    return curves
-
-
 def load_ranked_baskets(out):
     top_root = out / "basket3_topk_rank12/041e0caa3818c36bd9ff"
     top50 = top_root / "half_life_top50"
@@ -87,13 +56,6 @@ def load_ranked_baskets(out):
     excluded = pd.read_csv(top50 / "excluded_baskets.csv")
     excluded_keys = set(zip(excluded.Window, excluded.Basket))
     return top_root, top50, ranked, excluded_keys
-
-
-def ranked_selections(ranked, excluded_keys):
-    selections = {
-        rule: triple_weights(rule, ranked, excluded_keys) for rule in ["top10", "top50", "disjoint"]
-    }
-    return selections
 
 
 def load_triple_audits(top50, fields):
@@ -106,25 +68,6 @@ def load_triple_audits(top50, fields):
     return audit
 
 
-def ranked_portfolios(selections, books, baseline, rf):
-    curves = {
-        name: from_books(books, selection, baseline, rf)
-        for name, (selection, _) in selections.items()
-    }
-    return curves
-
-
-def show_ranked_counts(selections):
-    display(
-        pd.DataFrame(
-            {
-                name: stats[["Selected", "Names", "Reserved"]].mean()
-                for name, (_, stats) in selections.items()
-            }
-        ).T.round(2)
-    )
-
-
 def verify_zero_cost(top_root, original, selections, baseline, rf):
     for rule in ["top10", "top50"]:
         saved = pd.read_csv(top_root / f"half_life_{rule}" / "portfolio_daily.csv")
@@ -133,7 +76,3 @@ def verify_zero_cost(top_root, original, selections, baseline, rf):
             saved["Net Return"],
             atol=2e-11,
         )
-
-
-def show_window_returns(curves, baseline):
-    display((1 + pd.DataFrame(curves)).groupby(baseline.Window).prod().sub(1).round(4))

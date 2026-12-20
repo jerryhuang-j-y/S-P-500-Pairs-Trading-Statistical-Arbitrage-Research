@@ -10,14 +10,7 @@ from IPython.display import display
 import experiment_metrics as em
 from allocation_analysis import concentration
 from allocation_experiments import REPEATED_STOCKS
-from experiment_metrics import moments, paired_blocks, sharpe
-
-
-def discount_capital(windows2):
-    control2 = "Baseline 2"
-    start = windows2.set_index("Window")["Initial Capital"]
-    capital2 = start.iloc[0]
-    return control2, start, capital2
+from experiment_metrics import sharpe
 
 
 def verify_stock_weights(selected2, name_weights):
@@ -78,13 +71,6 @@ def save_discount_impacts(nt, out2, npairs):
     npairs.to_csv(out2 / "repeat_pair_attribution.csv")
 
 
-def extreme_trades(nt, cols):
-    nranked = nt.sort_values("Impact $", ascending=False)
-    examples = pd.concat([nranked.head(5), nranked.tail(5).iloc[::-1]])[cols].copy()
-    examples["Entry Date"] = examples["Entry Date"].dt.date
-    return examples
-
-
 def show_extreme_trades(examples, pnl):
     display(
         examples.style.hide(axis="index").format(
@@ -97,13 +83,6 @@ def show_extreme_trades(examples, pnl):
             }
         )
     )
-
-
-def show_discount_pairs(npairs, nt):
-    top_pairs = pd.DataFrame(
-        {"Discount impact ($)": npairs, "Trades": nt.groupby("Pair").size()}
-    ).sort_values("Discount impact ($)", ascending=False)
-    display(pd.concat([top_pairs.head(), top_pairs.tail()]).round(2))
 
 
 def discount_windows(name_stats, windows2, name_weights, nw, nc):
@@ -226,28 +205,6 @@ def show_sensitivity(top_windows, one_at_time, stability):
             }
         )
     )
-
-
-def show_null_test(name_metrics, null_sharpe):
-    observed = name_metrics["Sharpe Ratio"]
-    print(
-        f"{(null_sharpe >= observed).sum():,} of {len(null_sharpe):,} shuffles matched or exceeded the observed Sharpe "
-        f"({(null_sharpe >= observed).mean():.2%})."
-    )
-    return observed
-
-
-def discount_moments(windows2, r_equal, r_name, rf2, portfolio2):
-    complete = windows2.loc[~windows2.Shortened, "Window"]
-    b, e = [moments(r, rf2, portfolio2.Window).loc[complete].to_numpy() for r in (r_equal, r_name)]
-    return b, e
-
-
-def bootstrap_discount(change, b, e):
-    block_results = {
-        size: (change, paired_blocks(b, e, size, 60350 + size)[:, 0]) for size in (1, 2, 4)
-    }
-    return block_results
 
 
 def discount_intervals(block_results):

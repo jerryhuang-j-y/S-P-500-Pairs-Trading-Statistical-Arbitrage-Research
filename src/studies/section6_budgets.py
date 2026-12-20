@@ -5,13 +5,9 @@ import numpy as np
 import pandas as pd
 
 from pairs_strategy_experiments import (
-    Funding, calendar, get_book, pair_returns, simultaneous_sharpe_bound, weights,
+    calendar, get_book, simultaneous_sharpe_bound, weights,
 )
 from section6 import baseline_rule
-
-
-def budget_experiment(method):
-    return pair_returns(baseline_rule(budget=method), Funding())
 
 
 def concentration(method):

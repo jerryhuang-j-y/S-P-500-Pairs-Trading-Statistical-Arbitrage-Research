@@ -13,9 +13,7 @@ from IPython.display import Markdown, display
 from matplotlib.ticker import PercentFormatter
 
 from experiment_books import swept_winner
-from experiment_metrics import report
 from joint_grid_search import GridSearch
-from pairs_strategy_experiments import sharpe as daily_excess_sharpe
 from risk_free import treasury_daily_returns
 
 
@@ -24,11 +22,6 @@ def load_grid_settings(root):
     config = yaml.safe_load(CONFIG_PATH.read_text())
     settings = config["backtest"]
     return config, settings
-
-
-def show_parameters(parameters):
-    print(f"{len(parameters):,} feasible configurations")
-    display(parameters.head())
 
 
 def run_grid(RUN_GRID, root, settings, config):
@@ -157,12 +150,6 @@ def show_winner(grid, metric):
     return winner
 
 
-def match_methods(grid, match_keys, metric, methods):
-    matched = grid.pivot(index=match_keys, columns="Method", values=metric)[list(methods.values())]
-    assert matched.notna().all().all()
-    return matched
-
-
 def method_summary(grid, matched, metric):
     best = grid.drop_duplicates("Method").set_index("Method").loc[matched.columns]
     summary = (
@@ -222,10 +209,6 @@ def method_differences(matched):
     return head_to_head
 
 
-def show_differences(head_to_head):
-    display(head_to_head.style.format({"Median A minus B": "{:+.3f}"}))
-
-
 def show_median_difference(summary, winner, matched):
     median_method = summary["Median return / volatility"].idxmax()
     display(
@@ -243,13 +226,6 @@ def plot_method_scores(matched):
         ylabel="Annualized return / volatility", title="Return / volatility across matched settings"
     )
     plt.show()
-
-
-def schedule_scores(grid, metric):
-    schedules = grid.pivot_table(
-        index="formation_months", columns="trading_months", values=metric, aggfunc="median"
-    )
-    return schedules
 
 
 def plot_schedule_scores(schedules):
@@ -281,10 +257,6 @@ def parameter_sensitivity(grid, metric):
         names=["Parameter", "Value"],
     )
     return parameter_summary
-
-
-def show_sensitivity(parameter_summary):
-    display(parameter_summary.style.format({"Median": "{:+.3f}", "Best": "{:+.3f}"}))
 
 
 def plot_winners(paths):
@@ -350,12 +322,6 @@ def load_funding_grid(root):
     return run, grid
 
 
-def select_winners(grid):
-    winner = grid.loc[grid["Sharpe Ratio"].idxmax()]
-    zero_rank = grid.loc[(grid["Annualized Return"] / grid["Annualized Volatility"]).idxmax()]
-    return winner, zero_rank
-
-
 def show_funding_winners(winner, zero_rank, grid):
     fields = [
         "entry_z",
@@ -392,34 +358,3 @@ def verify_idle_balances(daily, audit, rf):
     base, idle = sweep(0)
     np.testing.assert_allclose(base, daily["Net Return"], atol=1e-12)
     return sweep, base, idle
-
-
-def funding_scenarios(base, sweep):
-    cases = {
-        "Grid winner, no sweep": base,
-        "Grid winner, half yield": sweep(0.5)[0],
-        "Grid winner, full yield": sweep(1)[0],
-    }
-    return cases
-
-
-def funding_metrics(cases, rf):
-    table = report(cases, rf)
-    table["Daily excess Sharpe"] = [daily_excess_sharpe(r - rf) for r in cases.values()]
-    return table
-
-
-def window_growth(cases, daily):
-    growth = (1 + pd.DataFrame(cases)).groupby(daily.Window).prod()
-    return growth
-
-
-def show_cash_effects(idle, daily, growth):
-    display(
-        pd.DataFrame(
-            {
-                "Idle share": idle.groupby(daily.Window).mean(),
-                "Return change": growth.iloc[:, -1] - growth.iloc[:, 0],
-            }
-        ).round(4)
-    )

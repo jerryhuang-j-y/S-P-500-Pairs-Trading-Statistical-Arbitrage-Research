@@ -8,7 +8,6 @@ import statsmodels.formula.api as smf
 from experiment_metrics import report
 from experiment_replay import bars, load_replay, replay
 
-HORIZONS = (1, 2, 5, 10, 20, 30)
 RULES = ("Baseline 2", "Wait for turn")
 
 
@@ -245,15 +244,10 @@ def risk(groups):
     return pd.DataFrame(rows).T
 
 
-def entry_risk(data):
-    return risk({rule: data.loc[data[field]].assign(weight=1.)
-                 for rule, field in zip(RULES, ("baseline", "waited"))})
-
-
-def regressions(data):
+def regressions(data, horizons=(1, 2, 5, 10, 20, 30)):
     data = data.loc[data.in_band]
     rows = []
-    for h in HORIZONS:
+    for h in horizons:
         sample = data.dropna(subset=[f"c{h}", "formation", "recent", "vix", "age"]).copy()
         sample["turn"] = sample.inward.astype(int)
         model = smf.ols(f"c{h} ~ turn + magnitude + I(magnitude ** 2) + formation + recent + vix + age",

@@ -3,7 +3,7 @@
 import pandas as pd
 
 from pairs_strategy_experiments import (
-    POLICIES, SPY_WEIGHTS, THREE, Funding, calendar, constant_mix, first_best,
+    POLICIES, SPY_WEIGHTS, Funding, calendar, constant_mix, first_best,
     funded_portfolio, paired_interval, sharpe, spy_sleeve,
 )
 from section6 import baseline_rule
@@ -53,23 +53,6 @@ def half_mix_intervals(fixed):
     return pd.DataFrame.from_dict(rows, orient="index", columns=[
         "Reference Sharpe", "50/50 Δ Sharpe", "95% low", "95% high"
     ]).round(3)
-
-
-def frozen_choice(fixed):
-    """Freeze the early pick before the July reset and score subsequent sessions."""
-    _, bills = calendar()
-    curves = pd.DataFrame({w: result[0] for w, result in fixed.items()})
-    excess = curves.sub(bills, axis=0)
-    cutoff = pd.Timestamp(THREE.year, 7, 1)
-    early = sharpe(excess.loc[excess.index < cutoff])
-    chosen = first_best(early)
-    scores = pd.DataFrame({
-        "Through June 2023": early,
-        "From July 2023": sharpe(excess.loc[excess.index >= cutoff]),
-        "Early choice": ["✓" if w == chosen else "" for w in early.index],
-    })
-    scores.index = [f"{w:.0%} SPY" for w in scores.index]
-    return scores.round(3)
 
 
 def menu_check(results):
