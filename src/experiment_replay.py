@@ -26,6 +26,7 @@ def replay(
     sweep=1.0,
     borrow=0.0,
     gate=None,
+    entry_rule=None,
 ):
     """Replay one unit of capital. Every signal and gate is aligned to its fill date."""
     close = path["close"]
@@ -45,6 +46,8 @@ def replay(
         order, blocked = decide_order(
             direction, z, blocked, params["entry_z"], params["exit_z"], params["stop_z"]
         )
+        if entry_rule is not None and not direction and not blocked:
+            order = entry_rule(i, z)
         if order and order[0] and gate is not None and not gate[i]:
             order = None
         last = i == len(close) - 1

@@ -45,7 +45,7 @@ def estimate_pair_features(prices, beta):
             'Formation observations': len(prices), 'Formation last observation': prices.index[-1]}
 
 
-def formation_features(root, selected, windows):
+def formation_frames(root, selected, windows):
     """Load the engine's filtered formation histories, gated before trading."""
     root = Path(root)
     w = windows.set_index('Window')
@@ -55,7 +55,6 @@ def formation_features(root, selected, windows):
     tickers = sorted(set(selected.A) | set(selected.B))
     prices = {ticker: read_training_series(root / 'data/Filter_historical' / f'{ticker}.csv',
               end=end, end_limit=end).reindex(calendar) for ticker in tickers}
-    rows = []
     for _, pair in selected.iterrows():
         window = w.loc[pair.Window]
         left, right = pd.Timestamp(window['Formation Start']), pd.Timestamp(window['Formation End Exclusive'])
@@ -64,8 +63,14 @@ def formation_features(root, selected, windows):
         spread = np.log(frame.A) - pair.Beta * np.log(frame.B)
         np.testing.assert_allclose([spread.mean(), spread.std(ddof=1)],
                                    [pair['Spread Mean'], pair['Spread Std']], atol=1e-7)
+        assert frame.index[-1] < pd.Timestamp(window['Trading Start'])
+        yield pair, frame
+
+
+def formation_features(root, selected, windows):
+    rows = []
+    for pair, frame in formation_frames(root, selected, windows):
         result = estimate_pair_features(frame, float(pair.Beta))
-        assert result['Formation last observation'] < pd.Timestamp(window['Trading Start'])
         rows.append({k: pair[k] for k in KEYS} | result)
     return pd.DataFrame(rows, columns=KEYS + ['Formation annualized hedge volatility', 'AR1 intercept',
            'AR1 phi', 'Half-life sessions', 'Formation observations', 'Formation last observation'])

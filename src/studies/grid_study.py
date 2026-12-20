@@ -369,7 +369,7 @@ def show_funding_winners(winner, zero_rank, grid):
     ]
     display(
         pd.DataFrame(
-            {"Best vs Treasury": winner[fields], "Best vs zero (notebook 06_15)": zero_rank[fields]}
+            {"Best vs Treasury": winner[fields], "Best vs zero (notebook 07_04)": zero_rank[fields]}
         ).T
     )
     print(f"Positive project Sharpes: {(grid['Sharpe Ratio'] > 0).sum()} / {len(grid)}")

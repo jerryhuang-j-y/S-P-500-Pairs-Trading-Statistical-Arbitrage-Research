@@ -234,19 +234,30 @@ def fresh_orders(p, mode):
 def replay(p, rates, rules, funding, *, completed=None, entry_hedges=None):
     hedge = {'EG': p.beta, 'equal dollars': 1., 'vol balance': p.vol_ratio,
              'market balance': p.market_ratio, 'half shrink': (1+p.beta)/2}[rules.hedge]
+    events = p.events if rules.signal == 'shadow' else fresh_orders(p, rules.signal)
+
+    def eligible(i, event, rate):
+        return admit(p, i, event, rules.gate, rate, len(rates)-i-1)
+
+    return replay_events(p.px, p.z, events, rates, hedge, rules.exit, funding,
+                         eligible=eligible, completed=completed, entry_hedges=entry_hedges)
+
+
+def replay_events(px, z, events, rates, hedge, exit_rule, funding, *,
+                  eligible=None, completed=None, entry_hedges=None):
+    """Apply exits to a paper trade schedule. z[i] is the close before fill i."""
     cash, ua, ub = 1., 0., 0.
     direction, entry, trades = 0, -1, 0
     nav = np.empty(len(rates))
-    events = p.events if rules.signal == 'shadow' else fresh_orders(p, rules.signal)
-    for i, ((a, b), rate, event) in enumerate(zip(p.px, rates, events)):
+    for i, ((a, b), rate, event) in enumerate(zip(px, rates, events)):
         if direction:
-            last_a, last_b = p.px[i-1]
+            last_a, last_b = px[i-1]
             cash -= funding.borrow/252 * (-min(ua*last_a, 0)-min(ub*last_b, 0))
             age = i-1-entry
             # Decide at previous close. No re-entry until a fresh shadow entry occurs.
-            timed = rules.exit == '20-day exit' and age >= 19
-            stalled = rules.exit == 'stalled exit' and age >= 9 and direction*(p.z[i]-p.z[entry+1]) <= 0
-            target_hit = rules.exit == 'half convergence' and direction*p.z[i] >= .5*direction*p.z[entry]
+            timed = exit_rule == '20-day exit' and age >= 19
+            stalled = exit_rule == 'stalled exit' and age >= 9 and direction*(z[i]-z[entry+1]) <= 0
+            target_hit = exit_rule == 'half convergence' and direction*z[i] >= .5*direction*z[entry]
             if event == 0 or timed or stalled or target_hit:
                 cash += ua*a + ub*b - funding.fee*(abs(ua*a)+abs(ub*b))
                 if completed is not None:
@@ -255,7 +266,7 @@ def replay(p, rates, rules, funding, *, completed=None, entry_hedges=None):
                 direction = 0
         else:
             cash *= 1+funding.sweep*rate
-            if np.isfinite(event) and event != 0 and admit(p, i, event, rules.gate, rate, len(rates)-i-1):
+            if np.isfinite(event) and event != 0 and (eligible is None or eligible(i, event, rate)):
                 direction, entry = int(event), i
                 if entry_hedges is not None:
                     hedge = entry_hedges[i]

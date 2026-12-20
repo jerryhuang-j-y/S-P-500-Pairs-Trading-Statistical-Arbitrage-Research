@@ -54,14 +54,21 @@ def differences(left, right):
     return scores(right.sum(axis=1)) - scores(left.sum(axis=1))
 
 
+def circular_indices(n, size, seed, draws=10000):
+    """Sample contiguous blocks with wraparound, truncating to n windows."""
+    if not 1 <= size <= n:
+        raise ValueError("Invalid block length")
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(n, size=(draws, int(np.ceil(n / size))))
+    return ((starts[:, :, None] + np.arange(size)) % n).reshape(draws, -1)[:, :n]
+
+
 def paired_blocks(left, right, size, seed, draws=10000):
     """Circular blocks of whole windows, using identical indices for both portfolios."""
     n = len(left)
     if left.shape != right.shape or not 1 <= size <= n:
         raise ValueError("Expected matched windows and a valid block length")
-    rng = np.random.default_rng(seed)
-    starts = rng.integers(n, size=(draws, int(np.ceil(n / size))))
-    ids = ((starts[:, :, None] + np.arange(size)) % n).reshape(draws, -1)[:, :n]
+    ids = circular_indices(n, size, seed, draws)
     return differences(left[ids], right[ids])
 
 

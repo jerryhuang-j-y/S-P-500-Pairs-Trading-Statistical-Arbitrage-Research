@@ -2,7 +2,7 @@
 
 **The best full-period candidate in the revised historical search earned 1.317 daily Treasury-excess Sharpe, 5.41% CAGR and 2.04% maximum drawdown on 153 completed pairs trades.** It held 10% SPY and assigned the remaining 90% to one pairs book whenever that book’s own preceding year of net trading returns was positive. Treasury yields were excluded from funding decisions.
 
-The search compared constant funding, trailing trading profit and trailing trading volatility across 12 single-book configurations and five SPY weights. All 180 candidates kept notebook 06_15’s winning spread parameters. The baseline and the 27 standalone method comparisons retained their original results.
+The search compared constant funding, trailing trading profit and trailing trading volatility across 12 single-book configurations and five SPY weights. All 180 candidates kept notebook 07_04’s winning spread parameters. The baseline and the 27 standalone method comparisons retained their original results.
 
 ## Every method in the full-period portfolio
 
@@ -17,7 +17,7 @@ The search compared constant funding, trailing trading profit and trailing tradi
 
 ## Where the starting rules came from
 
-Notebook 06_15 evaluated 1,056 completed post-stop re-entry configurations in run `734dc00f6754140c8cc8` and ranked them on July 1, 2016–August 24, 2026 by **annualized net return divided by annualized volatility**, with a zero hurdle, 3 bp per dollar traded on each leg, and zero interest on idle capital. The first row earned 1.7137% annualized net return at 1.8442% volatility, a score of **0.929246**. The 2.5σ runner-up scored 0.927014. Notebook 08_1 retains the original 1.5σ diagnostic baseline (0.229 funded Sharpe) and all 27 standalone alternatives, including its separate 2.5σ test. [Grid configuration](../configs/reentry_grid_search.yaml) · [Notebook 06_15 ranking](../notebooks/06_15_reentry_grid.ipynb) · [Saved grid](../outputs/reentry_grid_search/734dc00f6754140c8cc8/grid_summary.csv)
+Notebook 07_04 evaluated 1,056 completed post-stop re-entry configurations in run `734dc00f6754140c8cc8` and ranked them on July 1, 2016–August 24, 2026 by **annualized net return divided by annualized volatility**, with a zero hurdle, 3 bp per dollar traded on each leg, and zero interest on idle capital. The first row earned 1.7137% annualized net return at 1.8442% volatility, a score of **0.929246**. The 2.5σ runner-up scored 0.927014. Notebook 08_1 retains the original 1.5σ diagnostic baseline (0.229 funded Sharpe) and all 27 standalone alternatives, including its separate 2.5σ test. [Grid configuration](../configs/reentry_grid_search.yaml) · [Notebook 07_04 ranking](../notebooks/07_04_post_stop_reentry_parameters.ipynb) · [Saved grid](../outputs/reentry_grid_search/734dc00f6754140c8cc8/grid_summary.csv)
 
 The first row supplied **18 months of formation, six months of trading, within-industry log-return correlation above 0.8, a 1% Engle–Granger test, 3σ entry, 0.5σ exit, 4σ stop and one 1σ retreat re-entry**. Its original book had 172 round trips, including 54 re-entries, and 3.99% maximum drawdown. On daily Treasury-excess Sharpe, the original zero-interest return stream scored **−0.364**. Giving flat accounts the full bill accrual raised it to **0.631**, with 3.60% CAGR, before changing any trades or budgets. The funded replay reconciles all exit dates and the zero-interest replay reproduces every saved daily net return.
 

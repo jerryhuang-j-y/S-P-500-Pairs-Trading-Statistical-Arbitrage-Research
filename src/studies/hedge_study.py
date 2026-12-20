@@ -71,6 +71,15 @@ def verify_hedge_replay(base, equal, saved, eg, dollar, trades):
     return keys
 
 
+def matched_ledgers(args, saved):
+    """Reconstruct both hedge books on the saved trades for comparison and attribution."""
+    _, _, trades, *_ = args
+    base, eg = replay_book(*args, sizing=lambda pair: pair.Beta)
+    equal, dollar = replay_book(*args, sizing=lambda pair: 1.0)
+    keys = verify_hedge_replay(base, equal, saved, eg, dollar, trades)
+    return base, eg, equal, dollar, keys
+
+
 def hedge_metrics(base, eg, initial, equal, dollar):
     metrics = pd.DataFrame(
         {
